@@ -31,7 +31,15 @@ test("the counter reads only DNT and Sec-GPC; test traffic reads no headers", ()
 
 test("write is an atomic aggregate increment with only a day, bounded result and count", async () => {
   const calls: unknown[] = [];
-  const database = { checkoutShippingQuoteDailyMetric: { upsert: async (args: unknown) => { calls.push(args); } } };
+  const config: unknown[] = [];
+  const tx = {
+    $queryRaw: async (sql: TemplateStringsArray) => { config.push(sql[0]); },
+    checkoutShippingQuoteDailyMetric: { upsert: async (args: unknown) => { calls.push(args); } },
+  };
+  const database = { $transaction: async (write: (client: typeof tx) => Promise<void>, limits: unknown) => {
+    config.push(limits);
+    await write(tx);
+  } };
   const day = new Date("2026-11-30T00:00:00Z");
   for (const result of ["WITH_OPTIONS", "NO_OPTIONS", "ERROR"] as const) {
     await recordCheckoutQuoteMetric(database, day, result);
@@ -40,6 +48,10 @@ test("write is an atomic aggregate increment with only a day, bounded result and
   await assert.rejects(recordCheckoutQuoteMetric(database, day, "postal-code-sentinel" as "ERROR"));
   await assert.rejects(recordCheckoutQuoteMetric(database, new Date("invalid"), "ERROR"));
   assert.equal(calls.length, 3);
+  assert.deepEqual(config, Array.from({ length: 3 }, () => [
+    { maxWait: 150, timeout: 500 },
+    "SELECT set_config('lock_timeout', '150ms', true), set_config('statement_timeout', '250ms', true)",
+  ]).flat());
 });
 
 test("summary bounds the query to at most 31 days and 93 aggregate rows; no customer fields", async () => {
@@ -64,6 +76,6 @@ test("summary bounds the query to at most 31 days and 93 aggregate rows; no cust
 
 test("database failures propagate to the caller and never fabricate an empty measured period", async () => {
   const failure = async () => { throw new Error("private-database-detail"); };
-  await assert.rejects(recordCheckoutQuoteMetric({ checkoutShippingQuoteDailyMetric: { upsert: failure } }, new Date("2026-11-30T00:00:00Z"), "ERROR"));
+  await assert.rejects(recordCheckoutQuoteMetric({ $transaction: failure }, new Date("2026-11-30T00:00:00Z"), "ERROR"));
   await assert.rejects(getCheckoutQuoteSummary({ checkoutShippingQuoteDailyMetric: { findMany: failure } }, 7));
 });

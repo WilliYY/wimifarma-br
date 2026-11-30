@@ -26,13 +26,17 @@ CEP, produto, preço, token de cotação, IP, identificador de navegador, cookie
 URL, referenciador, agente do navegador, contato ou texto de erro. Não cria
 cookies, eventos no cliente ou comunicação externa.
 
-O incremento atômico é agendado com `after()` depois da resposta, sem aguardar o
-banco no caminho crítico. Falhas de agendamento ou banco geram apenas aviso fixo
-sem detalhes; não alteram a resposta pública e não disparam reenvio. Portanto a
-contagem é de registros efetivamente persistidos, podendo ficar abaixo das
-cotações realizadas em caso de falha. Um zero significa zero registros, não
-prova de ausência de uso. Não existe reconstrução de períodos anteriores à
-ativação nem promessa de entrega exatamente uma vez após queda do processo.
+O incremento atômico usa `after()` e inicia depois da resposta pública. Cada
+processo admite uma gravação pendente por vez. A espera pela transação tem teto
+de 150 ms e a transação tem teto de 500 ms. O PostgreSQL limita a espera por
+locks a 150 ms e a execução de cada comando a 250 ms nessa transação. Cotações
+recebidas enquanto a gravação está pendente continuam respondendo normalmente.
+
+Os totais representam os registros persistidos. Sob concorrência, falha ou
+queda do processo, algumas cotações podem ficar fora da medição. O sistema
+registra avisos fixos de falha, com zero tentativas automáticas de reenvio.
+O painel mostra zeros quando ainda não há registros para a data. A medição
+começa após a implantação.
 
 A primeira fatia não altera preços, descontos, meta de frete, progresso,
 opções/tokens devolvidos, entrega local grátis, compras, pedidos ou pagamentos.

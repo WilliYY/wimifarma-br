@@ -2,7 +2,8 @@ export const CHECKOUT_QUOTE_TIME_ZONE = "America/Sao_Paulo";
 export const CHECKOUT_QUOTE_MAX_SUMMARY_DAYS = 31;
 export type CheckoutQuoteResult = "WITH_OPTIONS" | "NO_OPTIONS" | "ERROR";
 
-type MetricWriter = {
+type MetricTransaction = {
+  $queryRaw: (sql: TemplateStringsArray) => PromiseLike<unknown>;
   checkoutShippingQuoteDailyMetric: {
     upsert: (args: {
       where: { day_result: { day: Date; result: CheckoutQuoteResult } };
@@ -10,6 +11,9 @@ type MetricWriter = {
       update: { count: { increment: number } };
     }) => PromiseLike<unknown>;
   };
+};
+type MetricWriter = {
+  $transaction: (write: (tx: MetricTransaction) => Promise<void>, limits: { maxWait: number; timeout: number }) => PromiseLike<unknown>;
 };
 type MetricReader = {
   checkoutShippingQuoteDailyMetric: {
@@ -37,11 +41,14 @@ export async function recordCheckoutQuoteMetric(database: MetricWriter, day: Dat
   if (!["WITH_OPTIONS", "NO_OPTIONS", "ERROR"].includes(result) || !Number.isFinite(day.getTime()) || day.toISOString().slice(11) !== "00:00:00.000Z") {
     throw new Error("Invalid checkout quote metric.");
   }
-  await database.checkoutShippingQuoteDailyMetric.upsert({
-    where: { day_result: { day, result } },
-    create: { day, result, count: 1 },
-    update: { count: { increment: 1 } },
-  });
+  await database.$transaction(async tx => {
+    await tx.$queryRaw`SELECT set_config('lock_timeout', '150ms', true), set_config('statement_timeout', '250ms', true)`;
+    await tx.checkoutShippingQuoteDailyMetric.upsert({
+      where: { day_result: { day, result } },
+      create: { day, result, count: 1 },
+      update: { count: { increment: 1 } },
+    });
+  }, { maxWait: 150, timeout: 500 });
 }
 
 export function parseCheckoutQuoteSummaryDays(query: URLSearchParams) {

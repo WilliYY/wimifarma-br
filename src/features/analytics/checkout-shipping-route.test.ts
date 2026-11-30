@@ -20,7 +20,17 @@ async function fixture({ environment = "production", quoteFailure = false, datab
     process: { env: { NODE_ENV: environment } }, console: { warn: (...args: unknown[]) => warnings.push(args) }, fixture: {
       NextResponse,
       after: (job: () => Promise<void>) => { if (schedulingFailure) throw new Error("private-scheduling-detail"); jobs.push(job); },
-      database: () => { databaseCalls++; return { checkoutShippingQuoteDailyMetric: { upsert: async (args: unknown) => { if (databaseFailure) throw new Error("private-db-detail"); writes.push(JSON.parse(JSON.stringify(args))); } } }; },
+      database: () => {
+        databaseCalls++;
+        const tx = {
+          $queryRaw: async () => undefined,
+          checkoutShippingQuoteDailyMetric: { upsert: async (args: unknown) => {
+            if (databaseFailure) throw new Error("private-db-detail");
+            writes.push(JSON.parse(JSON.stringify(args)));
+          } },
+        };
+        return { $transaction: async (write: (client: typeof tx) => Promise<void>) => write(tx) };
+      },
       quote: async (...args: unknown[]) => { quoteCalls.push(args); if (quoteFailure) throw new Error("private-provider-detail"); return options; },
     } });
   const valid = { postalCode: "01001000", items: [{ productId: "synthetic-private-product", quantity: 1, expectedUnitPriceCents: 2000 }] };
@@ -77,6 +87,21 @@ test("DNT, GPC, test and development traffic cause no background job or database
   }
 });
 
+test("checkout does not queue more than one metric write and admits another after failure", async () => {
+  const f = await fixture({ databaseFailure: true });
+  assert.equal((await f.post(f.request())).status, 200);
+  assert.equal((await f.post(f.request())).status, 200);
+  assert.equal(f.quoteCalls.length, 2);
+  assert.equal(f.jobs.length, 1);
+  await f.flush();
+  assert.equal(f.databaseCalls(), 1);
+  assert.equal(f.warnings.length, 1);
+  assert.equal((await f.post(f.request())).status, 200);
+  assert.equal(f.jobs.length, 1);
+  await f.flush();
+  assert.equal(f.databaseCalls(), 2);
+});
+
 test("invalid or rate-limited requests do not enter the measured quote denominator", async () => {
   const f = await fixture();
   for (const [body, headers, status] of [
@@ -86,8 +111,12 @@ test("invalid or rate-limited requests do not enter the measured quote denominat
   ] as const) assert.equal((await f.post(f.request(body, headers))).status, status);
   assert.equal(f.jobs.length, 0);
   assert.equal(f.quoteCalls.length, 0);
-  for (let index = 0; index < 15; index++) await f.post(f.request(undefined, { "x-real-ip": "synthetic-limited" }));
-  assert.equal(f.jobs.length, 15);
+  for (let index = 0; index < 15; index++) {
+    await f.post(f.request(undefined, { "x-real-ip": "synthetic-limited" }));
+    await f.flush();
+  }
+  assert.equal(f.writes.length, 15);
   assert.equal((await f.post(f.request(undefined, { "x-real-ip": "synthetic-limited" }))).status, 429);
-  assert.equal(f.jobs.length, 15);
+  assert.equal(f.jobs.length, 0);
+  assert.equal(f.writes.length, 15);
 });

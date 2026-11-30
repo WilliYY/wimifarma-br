@@ -5,6 +5,8 @@ import { quoteRequestSchema, ShippingError } from "@/features/shipping/schema";
 import { limitShippingRequest, noStore, shippingBody, shippingFailure } from "@/features/shipping/http";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+let metricWritePending = false;
+
 export async function POST(request: Request) {
   let metricDay: Date | undefined;
   let metricResult: CheckoutQuoteResult = "ERROR";
@@ -20,8 +22,9 @@ export async function POST(request: Request) {
     return response;
   } catch (error) { return shippingFailure(error); }
   finally {
-    if (metricDay) {
+    if (metricDay && !metricWritePending) {
       const day = metricDay, result = metricResult;
+      metricWritePending = true;
       try {
         after(async () => {
           try {
@@ -29,8 +32,12 @@ export async function POST(request: Request) {
             await recordCheckoutQuoteMetric(getPrisma(), day, result);
           }
           catch { console.warn("[analytics] Checkout quote metric unavailable"); }
+          finally { metricWritePending = false; }
         });
-      } catch { console.warn("[analytics] Checkout quote metric scheduling unavailable"); }
+      } catch {
+        metricWritePending = false;
+        console.warn("[analytics] Checkout quote metric scheduling unavailable");
+      }
     }
   }
 }
