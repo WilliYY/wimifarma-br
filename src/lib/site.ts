@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { STORE_MAPS_URL } from "./seo";
 
 const whatsappPhone = "5544984134971";
 const whatsappMessage =
@@ -23,7 +24,7 @@ export const siteConfig = {
   address: "Avenida Minas Gerais, 2263 - Ivate, Parana",
   postalCode: "87525-000",
   instagramUrl: "https://instagram.com/",
-  mapsUrl: "https://maps.app.goo.gl/DFZLnV3ps3Br84PXA",
+  mapsUrl: STORE_MAPS_URL,
   reclameAquiUrl: "https://www.reclameaqui.com.br/empresa/w-y-yoshiura-willian-produtos-farmaceuticos-e-perfumaria/",
   whatsappMessage,
   whatsappUrl: `https://wa.me/${whatsappPhone}?text=${encodeURIComponent(
