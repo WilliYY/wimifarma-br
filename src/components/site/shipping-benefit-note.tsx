@@ -29,7 +29,7 @@ export function ShippingFreeProgress({ options, postalCode, localCity }: {
   const progress = localCity ? 100 : benefit ? benefitProgress(benefit) : null;
   const remaining = benefit?.remainingCents;
   const minimum = benefit?.minimumOrderCents;
-  const message = localCity ? `Entrega grátis em ${localCity}` : free ? "Seu frete é grátis!" : progress !== null ? `Faltam ${formatCurrency(remaining! / 100)}` : "Vamos buscar seu frete grátis";
+  const message = localCity ? `Entrega grátis em ${localCity}` : free ? "Seu frete é grátis!" : progress !== null ? `Faltam ${formatCurrency(remaining! / 100)}` : "Sem meta nesta cotação";
   const service = localCity || (selected ? `${selected.carrier} · ${selected.service}` : undefined);
 
   return <section aria-label="Frete grátis para o seu CEP" className="shipping-goal-highlight relative mb-4 overflow-hidden rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
@@ -41,9 +41,8 @@ export function ShippingFreeProgress({ options, postalCode, localCity }: {
         <p className="text-[10px] font-black tracking-[0.12em] text-emerald-700">FRETE GRÁTIS</p>
         <h3 className="mt-1 text-lg font-black leading-tight tracking-tight text-emerald-950">{message}</h3>
         <p className="mt-1 text-xs leading-5 text-emerald-800">
-          {progress !== null ? `${free ? "Disponível" : "Para chegar lá"} no CEP ${formatPostalCode(postalCode)}` : "A meta depende dos produtos do pedido."}
+          {progress !== null ? `${free ? "Disponível" : "Para chegar lá"} no CEP ${formatPostalCode(postalCode)}` : `CEP ${formatPostalCode(postalCode)}`}
         </p>
-        {progress === null && <p className="text-xs leading-5 text-emerald-800">CEP {formatPostalCode(postalCode)}</p>}
       </div>
     </div>
     {progress !== null ? <>
@@ -55,7 +54,7 @@ export function ShippingFreeProgress({ options, postalCode, localCity }: {
       <p className="mt-2 text-xs leading-5 text-emerald-800">
         {free ? `${service}.` : `Meta estimada com ${service}. O valor é recalculado ao mudar os itens.`}
       </p>
-    </> : <p className="mt-3 border-t border-emerald-100 pt-3 text-xs leading-5 text-emerald-800">Confira a meta no carrinho após escolher os produtos e as quantidades.</p>}
+    </> : null}
   </section>;
 }
 

@@ -263,7 +263,7 @@ test("destaque escolhe a meta mais próxima mesmo quando os serviços mudam de o
   });
 });
 
-test("cotação sem meta apresenta orientação sem inventar percentual ou gratuidade", async () => {
+test("cotação sem meta informa o estado atual e mantém o preço da modalidade", async () => {
   await fixture(390, async page => {
     await page.route("**/api/fretes/estimativa", route => route.fulfill({ json: { data: { mode: "available", options: [quote] } } }));
     await page.goto(origin);
@@ -272,9 +272,9 @@ test("cotação sem meta apresenta orientação sem inventar percentual ou gratu
     await dialog.getByRole("textbox", { name: "CEP", exact: true }).fill("80010-000");
     await dialog.getByRole("button", { name: "Consultar", exact: true }).click();
     const highlight = dialog.getByRole("region", { name: "Frete grátis para o seu CEP", exact: true });
-    await expect(highlight).toContainText("A meta depende dos produtos do pedido.");
+    await expect(highlight).toContainText("Sem meta nesta cotação");
     await expect(highlight).toContainText("80010-000");
-    await expect(highlight).toContainText("Confira a meta no carrinho após escolher os produtos e as quantidades.");
+    await expect(highlight).not.toContainText("Confira a meta no carrinho");
     await expect(highlight.getByRole("progressbar")).toHaveCount(0);
     await expect(highlight).not.toContainText("Seu frete é grátis!");
     await expect(dialog.getByRole("listitem")).toContainText(/18,75/);
