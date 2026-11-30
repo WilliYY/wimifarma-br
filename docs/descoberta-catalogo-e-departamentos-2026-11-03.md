@@ -17,7 +17,13 @@ O filtro Bepantol reúne a família conhecida Bepantol, Bepantol Baby e Bepantol
 
 Infantil passa a considerar também cuidados de higiene explicitamente infantis no nome ou na marca, preservando a categoria registrada. Lenços genéricos e produtos adultos ou medicinais não recebem essa associação por suposição. Candidatos são recuperados no SQL e conferidos antes de contagem e paginação; a lista de subcategorias usa o mesmo critério. `/categorias/infantil` representa esse departamento, enquanto subcategorias específicas continuam exatas.
 
-Medicamentos usa o mesmo conjunto semântico nas duas entradas: categorias reconhecidas e classificação MEDICINE. As duas rotas compartilham título, descrição, canonical e endereço de compartilhamento, preferindo `/categorias/medicamentos`, com filtros e página preservados. Atalhos e mudanças de filtro passam a apontar para a rota preferida. A rota anterior permanece compatível; nenhuma melhora de ranking do Google é presumida.
+Medicamentos usa o mesmo conjunto semântico nas duas entradas: categorias reconhecidas e classificação MEDICINE. As duas rotas compartilham título, descrição, canonical e endereço de compartilhamento, preferindo `/categorias/medicamentos`. A navegação preserva filtros e página; os metadados seguem o contrato de consolidação descrito abaixo. Atalhos e mudanças de filtro passam a apontar para a rota preferida. A rota anterior permanece compatível; nenhuma melhora de ranking do Google é presumida.
+
+### Canonical dos refinamentos de Medicamentos — 30/11/2026
+
+`/categorias/medicamentos` e `/catalogo` com `grupo=medicines`, inclusive quando o grupo é inferido pelo assunto, publicam canonical e Open Graph em `/categorias/medicamentos`. Assunto, marca, busca, ofertas e ordenação não fazem parte desses dois metadados. Somente páginas válidas acima de 1 acrescentam `?pagina=N`, alinhando o departamento às demais categorias; página 1 ou inválida usa a URL base.
+
+Os filtros, a busca, a ordenação e a paginação continuam funcionando na navegação e na seleção dos produtos. O construtor de links não foi alterado. A regressão cobre os assuntos `diabetes`, `heartburn` e `pain`, com `marca=Ach%C3%A9&ordem=preco-asc` observados no GSC, nas duas entradas e com grupo inferido. A validação local não comprova implantação, recrawl, escolha de canonical pelo Google ou melhora de ranking.
 
 As duas rotas de departamento continuam acessíveis quando não há produtos ou categoria literal cadastrada, exibindo o estado vazio ou a seleção semântica existente. Isso não cria uma categoria no banco nem uma subcategoria na navegação. Categorias específicas desconhecidas continuam retornando 404; falhas de banco não são transformadas em um catálogo vazio.
 

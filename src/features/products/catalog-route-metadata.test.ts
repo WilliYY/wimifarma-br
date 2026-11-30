@@ -16,23 +16,46 @@ async function route(file: string, empty = false) {
   return loaded.exports;
 }
 
-test("Medicamentos usa título e canonical de departamento nas duas rotas com filtros e paginação preservados", async () => {
+test("Medicamentos consolida canonical e OG sem filtros nas duas rotas e preserva a navegação", async () => {
   const filtered = await route("src/app/(site)/catalogo/page.tsx");
   const category = await route("src/app/(site)/categorias/[slug]/page.tsx");
-  for (const refinements of [{}, { pagina: "2" }, { marca: "EMS", assunto: "pain", ordem: "preco-asc", pagina: "2" }]) {
-    const props = { params: Promise.resolve({ slug: "medicamentos" }), searchParams: Promise.resolve({ ...refinements, grupo: "medicines" }) };
-    const a = await filtered.generateMetadata(props);
-    const b = await category.generateMetadata(props);
-    assert.match(String(a.title), /^Medicamentos em Ivaté-PR/);
-    assert.equal(a.title, b.title);
-    assert.equal(a.alternates?.canonical, b.alternates?.canonical);
-    assert.equal(a.openGraph?.url, a.alternates?.canonical);
-    assert.match(String(a.alternates?.canonical), /^\/categorias\/medicamentos(?:\?|$)/);
-    if (refinements.pagina) assert.match(String(a.alternates?.canonical), /pagina=2/);
-    if (refinements.marca) assert.match(String(a.alternates?.canonical), /marca=EMS/);
-    for (const page of [await filtered.default(props), await category.default(props)]) {
+  const cases: Record<string, string>[] = [{}, { pagina: "2" }];
+  for (const assunto of ["diabetes", "heartburn", "pain"]) {
+    const gsc = Object.fromEntries(new URLSearchParams(`assunto=${assunto}&marca=Ach%C3%A9&ordem=preco-asc`));
+    for (const pagina of [undefined, "1", "3", "0", "invalid"]) {
+      cases.push({ ...gsc, ...(pagina ? { pagina } : {}) });
+    }
+  }
+  cases.push({ assunto: "pain", marca: "EMS", q: "dipirona", ofertas: "1", ordem: "preco-desc", pagina: "2" });
+  for (const refinements of cases) {
+    const expectedPage = ["2", "3"].includes(refinements.pagina) ? Number(refinements.pagina) : 1;
+    const canonical = `/categorias/medicamentos${expectedPage > 1 ? `?pagina=${expectedPage}` : ""}`;
+    for (const [entry, params] of [
+      [category, refinements],
+      [filtered, { ...refinements, grupo: "medicines" }],
+      ...(refinements.assunto ? [[filtered, refinements] as const] : []),
+    ] as const) {
+      const searchParams = Object.freeze({ ...params });
+      const props = { params: Promise.resolve({ slug: "medicamentos" }), searchParams: Promise.resolve(searchParams) };
+      const metadata = await entry.generateMetadata(props);
+      assert.equal(metadata.title, `Medicamentos em Ivaté-PR${expectedPage > 1 ? ` - Página ${expectedPage}` : ""}`);
+      assert.equal(metadata.alternates?.canonical, canonical);
+      assert.equal(metadata.openGraph?.url, canonical);
+      const page = await entry.default(props);
       assert.equal(page.props.group, "medicines");
       assert.equal(page.props.categoryNames, undefined, "o departamento usa o mesmo conjunto semântico nas duas rotas");
+      assert.equal(page.props.section, refinements.assunto);
+      assert.equal(page.props.brand, refinements.marca);
+      assert.equal(page.props.query, refinements.q);
+      assert.equal(page.props.offers, refinements.ofertas === "1");
+      assert.equal(page.props.sort, refinements.ordem ?? "relevantes");
+      assert.equal(page.props.page, expectedPage);
+      const navigation = new URL(String(page.props.path), "https://example.test");
+      assert.equal(navigation.pathname, "/categorias/medicamentos");
+      for (const key of ["assunto", "marca", "q", "ofertas", "ordem"]) {
+        assert.equal(navigation.searchParams.get(key), refinements[key] ?? null, `navegação preserva ${key}`);
+      }
+      assert.deepEqual(searchParams, params, "metadados e página preservam os parâmetros recebidos");
     }
   }
 });
