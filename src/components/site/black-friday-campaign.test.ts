@@ -62,7 +62,9 @@ async function fixture(time: string, run: (page: Page) => Promise<void>, reduced
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ reducedMotion: reducedMotion ? "reduce" : "no-preference" });
-    await page.clock.install({ time: new Date(time) });
+    const start = new Date(time);
+    await page.clock.install({ time: new Date(start.getTime() - 60_000) });
+    await page.clock.pauseAt(start);
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.route("**/*", route => {
@@ -84,21 +86,16 @@ async function fixture(time: string, run: (page: Page) => Promise<void>, reduced
   }
 }
 
-test("selos pequenos aparecem nos quatro cards e faixa mantém altura e rotação", async () => {
+test("produtos ficam sem etiqueta de Black Friday e a faixa mantém altura e rotação", async () => {
   await fixture("2026-11-20T12:00:00-03:00", async page => {
     const bar = page.getByRole("region", { name: "Destaques da Wimifarma" });
     await expect(bar).toHaveAttribute("data-theme", "black-friday");
     await expect(bar.getByRole("link")).toHaveAttribute("href", "/catalogo");
-    await expect(page.locator("[data-black-friday-badge]")).toHaveCount(4);
+    await expect(page.locator(".cards article")).toHaveCount(4);
+    await expect(page.locator(".cards").getByText("Black Friday", { exact: true })).toHaveCount(0);
     await expect(page.getByText("Preço e disponibilidade sob consulta")).toBeVisible();
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 1000 });
-      const geometry = await page.locator("[data-black-friday-badge]").evaluateAll(elements => elements.map(element => {
-        const box = element.getBoundingClientRect();
-        const card = element.closest("article")!.getBoundingClientRect();
-        return { height: box.height, contained: box.left >= card.left && box.right <= card.right };
-      }));
-      assert.ok(geometry.every(item => item.height <= 24 && item.contained), `selo fora do card em ${width}px`);
       assert.equal(await bar.evaluate(element => element.getBoundingClientRect().height), width < 640 ? 52 : 40);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow em ${width}px`);
       const captureRoot = process.env.BLACK_FRIDAY_CAPTURE_ROOT;
@@ -115,20 +112,15 @@ test("selos pequenos aparecem nos quatro cards e faixa mantém altura e rotaçã
   });
 });
 
-test("selos e destaque saem juntos na meia-noite de Brasília mesmo com a aba aberta", async () => {
+test("destaque sai na meia-noite de Brasília mesmo com a aba aberta", async () => {
   await fixture("2026-11-30T23:59:38-03:00", async page => {
-    await expect(page.locator("[data-black-friday-badge]")).toHaveCount(4);
+    await expect(page.getByRole("region", { name: "Destaques da Wimifarma" })).toHaveAttribute("data-theme", "black-friday");
     await page.clock.runFor(21_100);
     await expect(page.getByRole("region", { name: "Destaques da Wimifarma" })).toHaveAttribute("data-theme", "cashback");
     await page.clock.runFor(1_000);
     await expect(page.locator("[data-black-friday-badge]")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Destaques da Wimifarma" })).toHaveAttribute("data-theme", "delivery");
     await expect(page.getByText("Black Friday Wimifarma")).toHaveCount(0);
-    const emptySlots = await page.locator("span[data-product-badges]").evaluateAll(elements => elements.map(element => ({
-      height: element.getBoundingClientRect().height,
-      marginBottom: getComputedStyle(element).marginBottom,
-    })));
-    assert.ok(emptySlots.every(slot => slot.height === 0 && slot.marginBottom === "0px"), "retirada não deixa espaço adicional nos cards");
   });
 });
 

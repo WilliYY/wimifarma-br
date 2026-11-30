@@ -1,5 +1,7 @@
 # Black Friday — selos e faixa superior
 
+Em 30/11/2026, o lojista solicitou a retirada das etiquetas de todos os cartões. A faixa superior conserva a data de encerramento prevista para 01/12 às 00h de Brasília. As seções abaixo registram a implantação original.
+
 Campanha visual autorizada em 18/11/2026: selo pequeno `Black Friday` na faixa superior dos cartões de produto, incluindo a variante compacta e cartões sob consulta/prescrição. O destaque `Black Friday Wimifarma` entra como primeiro item na faixa rotativa existente, com link para `/catalogo`. Alturas da faixa, rotação de sete segundos, pausa ao interagir e movimento reduzido são preservados.
 
 A identidade da loja, fotos, preços, descontos calculados, estoque, ações de compra, regras de receita e benefícios de frete continuam usando os contratos existentes. O selo identifica a campanha; não cria desconto ou condição comercial. Não há banner grande, dependência, integração, migration ou alteração de dados.
