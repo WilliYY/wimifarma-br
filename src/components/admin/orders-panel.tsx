@@ -74,6 +74,7 @@ export type AdminOrderRecord = {
   items: Array<{
     shortageQuantity?: number;
     inventorySource?: "PHARMACY" | "DISTRIBUTOR";
+    supplierDemandAllowed?: boolean;
     supplierCode?: string | null;
     ean?: string | null;
     eanSource?: "offer" | "product" | null;
@@ -345,6 +346,11 @@ function OrderCard({ order, onUpdate, updating, canManageCredits }: { order: Adm
         <a className="inline-block font-bold text-brand underline underline-offset-4" href="https://www.mercadopago.com.br/activities" rel="noreferrer" target="_blank">Consultar no Mercado Pago</a>
       </div>
     </details>}
+    {canManageCredits && order.status === "PENDING" && order.items.some(item => item.inventorySource === "DISTRIBUTOR" && item.supplierDemandAllowed === true) && <aside aria-label="Condição de aquisição sob demanda" role="note" className="border-t border-line bg-amber-50 px-5 py-3 text-sm leading-6 text-amber-900 sm:px-7">
+      <p className="font-bold">Compra sob demanda</p>
+      <p>Reconfirme custo, unidade faturada e disponibilidade com o fornecedor antes de confirmar o pedido.</p>
+      <p>Os valores dos itens são o preço de venda do pedido, não a confirmação do custo atual de aquisição.</p>
+    </aside>}
     <footer className="admin-order-actions grid gap-3 border-t border-line p-4 sm:grid-cols-2 sm:p-5">
       <div className="grid gap-2"><span className="text-xs font-black text-muted">Próxima etapa</span><button className="admin-order-next min-h-11 rounded-lg border px-4 py-2 text-sm font-black transition disabled:cursor-not-allowed" disabled={updating || !nextStep || !allowedTransitions.includes(nextStep.status)} onClick={() => { if (nextStep) onUpdate(order.id, "status", nextStep.status); }} type="button">{updating ? "Salvando..." : nextStep?.label ?? "Atendimento encerrado"}</button>{allowedTransitions.includes("CANCELED") && <button className="min-h-10 w-fit rounded-md px-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={updating} onClick={() => onUpdate(order.id, "status", "CANCELED")} type="button">Cancelar pedido</button>}</div>
       <label className="grid content-start gap-1.5 text-xs font-black text-muted">Pagamento<select className="h-11 min-w-0 rounded-md border border-line bg-white px-3 text-sm font-bold text-ink disabled:opacity-60" disabled={order.paymentMethod === "ONLINE" || updating || paymentTransitions[order.paymentStatus].length === 0} onChange={(event) => onUpdate(order.id, "paymentStatus", event.target.value)} value={order.paymentStatus}><option value={order.paymentStatus}>{paymentStatusLabels[order.paymentStatus]}</option>{paymentTransitions[order.paymentStatus].map((status) => <option key={status} value={status}>{paymentStatusLabels[status]}</option>)}</select></label>
