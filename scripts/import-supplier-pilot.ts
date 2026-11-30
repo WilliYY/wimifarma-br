@@ -81,7 +81,8 @@ async function main() {
         void [_offers, _image, _evidence];
         if (!current) validateShippingPublication(null, { ...identity, prescriptionType: persistedPrescriptionType(row), status: importedProductStatus(row) });
         const product = current ?? await tx.product.create({ data: { ...identity, prescriptionType: persistedPrescriptionType(row), eanNormalized, inventorySource: "DISTRIBUTOR", status: importedProductStatus(row), stock: 0,
-          price: (best!.unitPriceCents / 100).toFixed(2), cashbackEnabled: false,
+          price: (best!.unitPriceCents / 100).toFixed(2),
+          supplierPricingBasis: { ean: eanNormalized, unitCostCents: best!.pricingBaseCents }, cashbackEnabled: false,
           ...medicineCashbackDefaults({ ...row, prescriptionType: persistedPrescriptionType(row) }),
           wimicoinsEnabled: false, searchText: buildProductSearchText({ ...identity, searchTerms: [] }) } });
         for (const offer of current ? [] : updates) {
