@@ -937,6 +937,20 @@ model WhatsAppContact {
   @@index([source])
 }
 
+enum CheckoutShippingQuoteResult {
+  WITH_OPTIONS
+  NO_OPTIONS
+  ERROR
+}
+
+model CheckoutShippingQuoteDailyMetric {
+  day    DateTime                    @db.Date
+  result CheckoutShippingQuoteResult
+  count  Int                         @default(0)
+
+  @@id([day, result])
+}
+
 model SiteVisit {
   id          String   @id @default(cuid())
   sessionId   String   @unique
