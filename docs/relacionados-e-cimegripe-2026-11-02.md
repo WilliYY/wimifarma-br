@@ -1,5 +1,13 @@
 # Relacionados coerentes e apresentação do Cimegripe
 
+## Correlatos da busca — 30/11/2026
+
+A consulta de busca ainda contornava o ranking conservador da ficha: reunia ingredientes dos primeiros quatro resultados e aceitava qualquer candidato com um deles. Na amostra pública, Buscoduo sugeriu Buscopan Pediátrico em gotas, paracetamol isolado e Dorilax; losartana 50 mg sugeriu apresentações de 25 e 100 mg.
+
+O serviço compartilhado pela página `/busca` e pelo endpoint `/api/produtos/busca` passa a usar o primeiro resultado comercial ranqueado como origem e o mesmo `rankRelatedProducts` da ficha. Medicamentos relacionados precisam conservar a composição completa, a concentração identificável e a forma/formulação. Um ingrediente em comum não basta. O texto da seção descreve a relação pelo cadastro, sem prometer identidade química universal para higiene ou cosméticos. Identidades incompletas podem ficar sem correlatos; isso não altera a correspondência literal da busca nem afirma equivalência terapêutica ou autoriza substituição.
+
+As regressões do serviço reproduzem as sugestões incompatíveis, preservam uma apresentação de mesma composição/dose/formulação e mantêm o resultado global como origem quando a busca é paginada. A correção é local; as capturas produtivas anteriores registram o defeito e não comprovam publicação da correção.
+
 Em 02/11/2026, o ranking de relacionados deixou de aceitar somente categoria, sintomas ou um ingrediente em comum. Medicamentos precisam ter a mesma composição completa cadastrada, concentração identificável e forma/formulação compatível. Associações exigem apresentação com os pares ingrediente/dose já conferidos em `medicine-presentation.ts`; listas separadas de doses e ingredientes não são combinadas por posição. Cadastros incompletos podem ficar sem relacionados. Isso não afirma equivalência terapêutica nem autoriza substituição ou muda regras de receita.
 
 A assinatura conserva o texto completo da apresentação depois de retirar doses já vinculadas, contagem, volume de embalagem e identidades cadastradas completas. Não existe uma lista fechada de qualificadores descartáveis: termos como orodispersível, dispersível, entérico, vaginal ou uma formulação desconhecida permanecem na comparação, inclusive antes da forma ou da dose. Acentos, caixa, espaços e singular/plural de comprimido/cápsula são normalizados; outras diferenças de redação podem omitir uma sugestão para evitar equivalência não confirmada.

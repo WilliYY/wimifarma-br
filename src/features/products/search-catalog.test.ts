@@ -148,11 +148,13 @@ test("busca hidrata somente a página, mantém ranking global e suprime consulta
   assert.deepEqual(Array.from(commercial(result.products[0]).imageUrls), ["/photo-25.webp"]);
 });
 
-test("relacionados mantêm ingredientes dos primeiros quatro ranqueados mesmo na segunda página", async () => {
+test("relacionados mantêm a identidade do primeiro resultado global mesmo na segunda página", async () => {
   const rows = Array.from({ length: 27 }, (_, index) => product(`main-${index}`, {
+    name: index < 4 ? "Losartana potássica 50 mg 30 comprimidos revestidos" : "Cloridrato de metformina 500 mg 30 comprimidos revestidos",
+    category: "Medicamentos", searchTerms: [],
     activeIngredients: index < 4 ? ["losartana potássica"] : ["cloridrato de metformina"],
   }));
-  const related = product("related");
+  const related = product("related", { name: "Losartana potássica 50 mg 60 comprimidos revestidos", category: "Medicamentos", searchTerms: [] });
   const queries: Prisma.Sql[] = [];
   const heavyIds: string[][] = [];
   const service = await fixture({
@@ -424,4 +426,45 @@ test("relação por assunto exclui Rx da lateral promocional, conservando a busc
   const rx = product("rx");
   assert.equal((await service.getSearchSidebar([rx] as never, { topicSearch: true })).products.length, 0);
   assert.equal((await service.getSearchSidebar([rx] as never)).products.length, 1);
+});
+
+test("correlatos da busca não misturam associações, doses ou formas por um ingrediente comum", async () => {
+  const source = product("buscoduo-source", {
+    name: "Buscoduo 10 mg + 500 mg 20 comprimidos revestidos", brand: "Buscoduo", category: "Medicamentos", searchTerms: [],
+    activeIngredients: ["PARACETAMOL", "BUTILBROMETO DE ESCOPOLAMINA"], requiresPrescription: false,
+  });
+  const candidates = [
+    product("paracetamol", { name: "Paracetamol 750 mg 20 comprimidos", category: "Medicamentos", searchTerms: [], activeIngredients: ["PARACETAMOL"] }),
+    product("buscopan", { name: "Buscopan Pediátrico 10 mg/mL gotas 20 mL com seringa", brand: "Buscopan", category: "Medicamentos", searchTerms: [], activeIngredients: ["BUTILBROMETO DE ESCOPOLAMINA"] }),
+    product("dorilax", { name: "Dorilax DT 450 mg + 50 mg + 35 mg 12 comprimidos", brand: "Dorilax", category: "Medicamentos", searchTerms: [], activeIngredients: ["CITRATO DE ORFENADRINA", "CAFEÍNA ANIDRA", "PARACETAMOL"] }),
+  ];
+  let queryCount = 0;
+  const service = await fixture({
+    $queryRaw: async () => (++queryCount === 1 ? [source] : candidates).map(row => ({ id: row.id })),
+    product: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => [source, ...candidates].filter(row => where.id.in.includes(row.id)) },
+  });
+  const result = await service.getSearchCatalog("Buscoduo", { relatedLimit: 4 });
+  assert.deepEqual(Array.from(result.products, row => row.id), [source.id]);
+  assert.deepEqual(Array.from(result.relatedProducts, row => row.id), []);
+});
+
+test("correlatos da busca conservam composição, dose e formulação do primeiro resultado", async () => {
+  const medicine = (id: string, name: string) => product(id, {
+    name, category: "Medicamentos", searchTerms: [], activeIngredients: ["losartana potássica"],
+  });
+  const source = medicine("source-50", "Losartana potássica 50 mg 30 comprimidos revestidos");
+  const second = medicine("source-100", "Losartana potássica 100 mg 30 comprimidos revestidos");
+  const candidates = [
+    medicine("related-100", "Losartana potássica 100 mg 60 comprimidos revestidos"),
+    medicine("related-prolonged", "Losartana potássica 50 mg 30 comprimidos de liberação prolongada"),
+    medicine("related-50", "Losartana potássica 50 mg 60 comprimidos revestidos"),
+  ];
+  let queryCount = 0;
+  const service = await fixture({
+    $queryRaw: async () => (++queryCount === 1 ? [source, second] : candidates).map(row => ({ id: row.id })),
+    product: { findMany: async ({ where }: { where: { id: { in: string[] } } }) => [source, second, ...candidates].filter(row => where.id.in.includes(row.id)) },
+  });
+  const result = await service.getSearchCatalog("losartana", { relatedLimit: 4 });
+  assert.deepEqual(Array.from(result.products, row => row.id), [source.id, second.id]);
+  assert.deepEqual(Array.from(result.relatedProducts, row => row.id), ["related-50"]);
 });

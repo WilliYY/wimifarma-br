@@ -27,7 +27,7 @@ test("busca renderiza simples e associações em uma grade sem reagrupar a ordem
     { id: "single", name: "Losartana 50mg", activeIngredients: ["losartana"] },
     { id: "association", name: "Losartana + hidroclorotiazida 50mg", activeIngredients: ["losartana", "hidroclorotiazida"] },
     { id: "unavailable", name: "Losartana indisponível 50mg", activeIngredients: ["losartana"] },
-  ], relatedProducts: [], count: 27, correctedQuery: null } };
+  ], relatedProducts: [{ id: "related", name: "Losartana 50 mg 60 comprimidos", activeIngredients: ["losartana"] }], count: 27, correctedQuery: null } };
   const loaded = { exports: {} as { default(props: { searchParams: Promise<{ q: string }> }): Promise<ReactElement> } };
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), fixture, URLSearchParams,
@@ -41,4 +41,16 @@ test("busca renderiza simples e associações em uma grade sem reagrupar a ordem
   assert.match(html, /Página 1 de 2/);
   assert.match(html, /q=losartana&amp;pagina=2/);
   assert.match(html, /orientação do profissional de saúde/);
+  assert.match(html, /Sugestões relacionadas ao primeiro resultado da busca, conforme o cadastro/);
+  assert.doesNotMatch(html, /Podem ter dosagens e composições diferentes/);
+  Object.assign(fixture.result, {
+    products: [{ id: "cosmetic", name: "Creme hidratante com niacinamida 50 g", activeIngredients: ["niacinamida"], category: "Dermo", requiresPrescription: false, catalogClassification: { kind: "PERFUMERY" } }],
+    relatedProducts: [{ id: "related-cosmetic", name: "Creme hidratante com ácido hialurônico 50 g", activeIngredients: ["ácido hialurônico"], category: "Dermo", requiresPrescription: false, catalogClassification: { kind: "PERFUMERY" } }],
+    count: 1,
+  });
+  const cosmeticHtml = renderToStaticMarkup(await loaded.exports.default({ searchParams: Promise.resolve({ q: "niacinamida" }) }));
+  assert.match(cosmeticHtml, /Creme hidratante com niacinamida/);
+  assert.match(cosmeticHtml, /Creme hidratante com ácido hialurônico/);
+  assert.match(cosmeticHtml, /Sugestões relacionadas ao primeiro resultado da busca, conforme o cadastro/);
+  assert.doesNotMatch(cosmeticHtml, /mesma composição|mesma concentração|mesma formulação/);
 });

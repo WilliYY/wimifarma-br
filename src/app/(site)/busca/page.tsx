@@ -37,7 +37,7 @@ export default async function SearchPage({ searchParams }: Props) {
   const pages = Math.max(1, Math.ceil(result.count / SEARCH_PAGE_SIZE));
   const sections = [
     { id: "resultados", title: null, products: result.products, description: null },
-    { id: "relacionados", title: "Outras marcas e apresentações", products: result.relatedProducts, description: "Relacionados pelo princípio ativo cadastrado. Podem ter dosagens e composições diferentes." },
+    { id: "relacionados", title: "Outras marcas e apresentações", products: result.relatedProducts, description: "Sugestões relacionadas ao primeiro resultado da busca, conforme o cadastro." },
   ].filter(section => section.products.length);
 
   return (

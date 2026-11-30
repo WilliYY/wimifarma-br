@@ -6,7 +6,7 @@ import { supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog
 import { catalogCandidateSelect, projectCatalogCandidate } from "./catalog-projection";
 import type { PublicCatalogIdentity } from "@/features/catalog-identities/types";
 import { gtinVariants, normalizeGtin } from "./gtin";
-import { ALENIA_INHALATION_SEARCH_NAME, ALENIA_INHALATION_SEARCH_PRESENTATION, correctProductSearchQuery, ingredientSearchIdentities, isPrescriptionSearchProduct, normalizeProductSearch, productSearchPlan, productSizePattern, productSpellingVocabulary, topicNamePattern } from "./public-search";
+import { ALENIA_INHALATION_SEARCH_NAME, ALENIA_INHALATION_SEARCH_PRESENTATION, correctProductSearchQuery, ingredientSearchIdentities, isPrescriptionSearchProduct, normalizeProductSearch, productSearchPlan, productSizePattern, productSpellingVocabulary, rankRelatedProducts, topicNamePattern } from "./public-search";
 
 export const SEARCH_PAGE_SIZE = 24;
 
@@ -122,8 +122,10 @@ async function getCommercialSearchCatalog(query: string, { relatedLimit = 8 } = 
   const rankedProducts = rows.slice().sort((a, b) => positions.get(a.id)! - positions.get(b.id)!).map(row => projectCatalogCandidate(row, now));
   const orderedProducts = [...rankedProducts].sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0));
 
-  // Medical relationships come from registered ingredients, never category alone.
-  const identities = ingredientSearchIdentities(rankedProducts.slice(0, 4).flatMap(product => product.activeIngredients));
+  // The suggestion is tied to the first result, using the same conservative
+  // composition, strength and formulation contract as the product detail.
+  const relatedSource = orderedProducts[0];
+  const identities = ingredientSearchIdentities(relatedSource?.activeIngredients ?? []);
   const aliases = identities.slice(0, 8).flatMap(identity => identity === "losartana" ? ["losartana", "losartana potassica"] : [identity]);
   const relatedIds = !plan.topics.length && aliases.length && relatedLimit > 0
     ? await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
@@ -138,7 +140,8 @@ async function getCommercialSearchCatalog(query: string, { relatedLimit = 8 } = 
   const relatedRows = relatedIds.length ? await prisma.product.findMany({
     where: { status: "ACTIVE", id: { in: relatedIds.map(row => row.id) } }, select: searchSelect, orderBy: [{ name: "asc" }, { id: "asc" }],
   }) : [];
-  return { now, products: orderedProducts, relatedProducts: relatedRows.map(row => toSaleProduct(row, now)).sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0)) };
+  const related = relatedSource && relatedRows.length ? rankRelatedProducts(relatedSource, relatedRows.map(row => toSaleProduct(row, now))) : [];
+  return { now, products: orderedProducts, relatedProducts: related.sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0)) };
 }
 
 export async function getSearchCatalog(query: string, { page = 1, pageSize = SEARCH_PAGE_SIZE, relatedLimit = 8 } = {}) {
