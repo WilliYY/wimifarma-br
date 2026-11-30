@@ -110,5 +110,5 @@ A suíte integral da CI no commit final e a conferência da APP continuam condi�
 - `prisma/schema.prisma` e `prisma/migrations/20261105120000_catalog_consultation_identities/migration.sql`;
 - `src/features/catalog-identities/`: schema, plano, serviço, política e consulta pública;
 - `src/features/products/consultation-catalog.ts`, `public-search.ts`, `search-catalog.ts` e `storefront.ts`;
-- `src/app/api/produtos/busca/route.ts` e `src/app/(site)/catalogo/item/[ean]/page.tsx`;
+- `src/app/api/produtos/busca/route.ts` e `src/app/(site)/(catalog-item)/catalogo/item/[ean]/page.tsx`;
 - `src/components/site/consultation-product-card.tsx` e `consultation-catalog-ui.test.ts`.

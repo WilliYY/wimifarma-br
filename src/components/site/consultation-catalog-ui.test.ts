@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import test from "node:test";
 import type { ReactElement } from "react";
+import type { Metadata } from "next";
 import { renderToStaticMarkup } from "react-dom/server";
 import { build } from "esbuild";
 
@@ -29,7 +30,9 @@ async function load(file: string, extras: Record<string, string> = {}) {
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: mocks[args.path], loader: "tsx", resolveDir: process.cwd() }));
     } }],
   });
-  const loaded = { exports: {} as Record<string, (props: Record<string, unknown>) => ReactElement | Promise<ReactElement>> };
+  const loaded = { exports: {} as Record<string, (props: Record<string, unknown>) => ReactElement | Promise<ReactElement>> & {
+    generateMetadata: (props: Record<string, unknown>) => Promise<Metadata>;
+  } };
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), URL, URLSearchParams,
   });
@@ -66,16 +69,20 @@ test("search suggestions show consultation identity without a fabricated offer",
 });
 
 test("consultation detail offers contact with exact identity and no commercial claims", async () => {
-  const detail = await load("src/app/(site)/catalogo/item/[ean]/page.tsx");
+  const detail = await load("src/app/(site)/(catalog-item)/catalogo/item/[ean]/page.tsx");
   const html = renderToStaticMarkup(await detail.default({ params: Promise.resolve({ ean: item.ean }) }));
   assertConsultation(html);
   assert.ok(html.includes("https://wa.me/"));
   assert.ok(html.includes(encodeURIComponent(item.name)));
+  const metadata = await detail.generateMetadata({ params: Promise.resolve({ ean: item.ean }) });
+  assert.equal(metadata.title, item.name);
+  assert.equal(metadata.alternates?.canonical, item.href);
 });
 
 test("consultation detail returns notFound when public reader denies identity", async () => {
-  const detail = await load("src/app/(site)/catalogo/item/[ean]/page.tsx", {
+  const detail = await load("src/app/(site)/(catalog-item)/catalogo/item/[ean]/page.tsx", {
     "@/features/catalog-identities/public-query": "export async function getPublicCatalogIdentityByGtin(){return null}",
   });
   await assert.rejects(async () => detail.default({ params: Promise.resolve({ ean: item.ean }) }), /NOT_FOUND_TEST/);
+  await assert.rejects(async () => detail.generateMetadata({ params: Promise.resolve({ ean: item.ean }) }), /NOT_FOUND_TEST/);
 });
