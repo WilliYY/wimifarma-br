@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { build } from "esbuild";
 import { chromium, expect } from "@playwright/test";
@@ -6,6 +7,12 @@ import { chromium, expect } from "@playwright/test";
 const bundle = () => build({
   stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {CheckoutShippingSummary} from './src/components/admin/checkout-shipping-summary';createRoot(document.getElementById('root')).render(<CheckoutShippingSummary/>);`, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true, write: false, jsx: "automatic", platform: "browser", format: "iife", define: { "process.env.NODE_ENV": '"production"' },
+});
+
+test("ordem: resumo aparece antes do painel de configurações", async () => {
+  const source = await readFile(new URL("../../app/admin/fretes/page.tsx", import.meta.url), "utf8");
+  const components = Array.from(source.matchAll(/<(CheckoutShippingSummary|ShippingPanel)\b/g), match => match[1]);
+  assert.deepEqual(components, ["CheckoutShippingSummary", "ShippingPanel"]);
 });
 
 test("resumo administrativo distingue carregamento, zero, contagens e falha sem fabricar números", async () => {

@@ -5,5 +5,5 @@ import { adminRoutePermissions, requireAdminPageRoute } from "@/features/auth/pe
 import { shippingCallbackUrl } from "@/features/shipping/oauth";
 export default async function Page() {
   await requireAdminPageRoute("/admin/fretes");
-  return <AdminShell allowedRoles={adminRoutePermissions["/admin/fretes"]} title="Fretes e entregas"><div className="space-y-6"><ShippingPanel callbackUrl={shippingCallbackUrl()} /><CheckoutShippingSummary /></div></AdminShell>;
+  return <AdminShell allowedRoles={adminRoutePermissions["/admin/fretes"]} title="Fretes e entregas"><div className="space-y-6"><CheckoutShippingSummary /><ShippingPanel callbackUrl={shippingCallbackUrl()} /></div></AdminShell>;
 }
