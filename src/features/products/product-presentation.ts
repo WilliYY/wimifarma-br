@@ -8,6 +8,7 @@ const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u0
 const packageQuantity = /\b(\d+)\s*(?:[x×](?=\s*\d)|un(?:id(?:ades?)?)?\b|sabonetes?\b)/;
 const packageMeasure = /\b(\d+(?:[.,]\d+)?)\s*(kg|ml|g|l)\b/;
 const units: Record<string, string> = { kg: "kg", ml: "mL", g: "g", l: "L" };
+const hasKitPackage = (name: string) => /\bkit\b/.test(name.replace(/\bkit[\s-]+kat\b/g, "kitkat"));
 
 function explicitKitComponents(name: string) {
   const components = name.trim().replace(/^kit\s+/i, "").split("+").map(component => component.trim());
@@ -19,7 +20,7 @@ function explicitKitComponents(name: string) {
 }
 
 function kitPresentation(product: PresentationInput, name: string, content: string | null) {
-  if (!/\bkit\b/.test(name)) return null;
+  if (!hasKitPackage(name)) return null;
   const fallback = "Kit — confira a composição na embalagem";
   if (/^kit\s+/.test(name.trim()) && name.includes("+") && !isMedicineProduct(product)) {
     const components = explicitKitComponents(product.name);
@@ -47,7 +48,7 @@ function multipackPresentation(product: PresentationInput) {
   if (isMedicineProduct(product)) return null;
   const name = normalize(product.name).replace(/(kg|ml|g|l)(?=l\d+p\d+)/g, "$1 ").replace(/([a-z])(?=\d)/g, "$1 ").replace(/(\d)(?=[a-z])/g, "$1 ");
   // Kits retain their existing composition wording; promotion counts never describe medicine doses.
-  if (/\bkit\b/.test(name)) return null;
+  if (hasKitPackage(name)) return null;
   const promotion = name.match(/\bleve\s*(\d+)\s*(?:unidades?\s*)?pague\s*\d+(?:\s*unidades?)?\b|\bl\s*(\d+)\s*p\s*\d+(?:\s*unidades?)?\b/);
   // Both "Leve" and "Pague" counts belong to the promotion. Other counts must agree independently.
   const independentName = promotion ? name.replace(promotion[0], " ") : name;

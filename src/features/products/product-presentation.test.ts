@@ -4,6 +4,25 @@ import { productCareInformation, productPackagePresentation, productPickupInform
 
 const soap = { name: "Sabonete Rexona Multivitaminas 84g", category: "Higiene pessoal", requiresPrescription: false, prescriptionType: "UNREVIEWED" as const, catalogClassification: { kind: "HYGIENE", medicineClass: "UNCLASSIFIED", ethical: false, otc: false } };
 
+test("marca Kit Kat não declara kit ou conteúdo ausente no nome", () => {
+  for (const name of ["Kit Kat Milk Chocolate Wafer Bar", "KIT-KAT Milk Chocolate Wafer Bar", "kit kat Milk Chocolate Wafer Bar"]) {
+    const chocolate = { ...soap, name };
+    assert.deepEqual(productPackagePresentation(chocolate), { content: null, presentation: "1 unidade" });
+    assert.equal(productSaleUnitLabel(chocolate), null);
+  }
+});
+
+test("Kit Kat preserva multipacks explícitos e o kit declarado separadamente da marca", () => {
+  for (const brand of ["Kit Kat", "KIT-KAT"]) {
+    const pack = { ...soap, name: `${brand} 3 x 41,5 g` };
+    assert.deepEqual(productPackagePresentation(pack), { content: "3 unidades de 41,5 g · 124,5 g líquidos", presentation: "1 pacote com 3 unidades" });
+    assert.equal(productSaleUnitLabel(pack), "1 pacote com 3 unidades");
+    const kit = { ...soap, name: `Kit ${brand} 3 x 41,5 g` };
+    assert.deepEqual(productPackagePresentation(kit), { content: "41,5 g por unidade", presentation: "Kit com 3 unidades" });
+    assert.equal(productSaleUnitLabel(kit), "1 kit com 3 unidades");
+  }
+});
+
 test("sabonete mostra conteúdo e apresentação sem tratar conteúdo como peso de envio", () => {
   assert.deepEqual(productPackagePresentation(soap), { content: "84 g", presentation: "1 unidade" });
   assert.deepEqual(productPackagePresentation({ ...soap, name: "Kit sabonete Rexona Multivitaminas 6x84g" }), { content: "84 g por unidade", presentation: "Kit com 6 unidades" });
