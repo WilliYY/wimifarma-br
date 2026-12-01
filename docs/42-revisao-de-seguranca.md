@@ -1,5 +1,14 @@
 # 42 - Revisão de segurança
 
+## Dependências transitivas — 01/12/2026
+
+A auditoria pré-publicação identificou os dois avisos abaixo. O lockfile atualiza as versões dentro das faixas aceitas pelos dependentes. O manifesto continua com as mesmas dependências e as mesmas faixas.
+
+- `cross-spawn` 7.0.6 → 7.1.0. [Aviso GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+- `engine.io` 6.6.11 → 6.6.12. [Aviso GHSA-v775-f652-7rv6](https://github.com/advisories/GHSA-v775-f652-7rv6)
+
+A publicação depende de um build limpo e de nova auditoria com e sem dependências de desenvolvimento. A lista de avisos do lockfile é uma medida de exposição das dependências instaladas pela ferramenta, e a aplicação final é conferida separadamente.
+
 ## Respostas do cadastro e diagnóstico de recuperação — 22/11/2026
 
 - Um envio válido de cadastro retorna a mesma confirmação pública para criação e conflito de unicidade. A resposta não inclui nome, e-mail ou identificador da conta. O login a seguir é explícito e abre com o e-mail preenchido. O cadastro por senha continua disponível, com adesão ao Club criada na mesma transação.
