@@ -41,6 +41,8 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
   const changed = changedClassification || (distributor ? markup !== String((product.supplierMarkupBps ?? 6000) / 100) : price !== product.price || promo !== (product.promotionalPrice ?? ""));
   let preview: number | null = null;
   const pricingBase = pricing?.pricingBaseCents ?? pricing?.unitCostCents;
+  const preservedBase = pricingBase !== undefined && pricing?.unitCostCents !== undefined && pricingBase !== pricing.unitCostCents
+    ? formatCurrency(pricingBase / 100) : null;
   try { const bps = decimalToMinorUnits(markup); if (distributor && pricingBase !== undefined && bps !== null) preview = priceWithMarkup(pricingBase, bps) / 100; } catch { /* Validation is explained when saving. */ }
 
   function changeKind(kind: CatalogClassification["kind"]) {
@@ -94,10 +96,11 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
   return <>
     <div className={distributor && canEdit ? "grid w-full max-w-2xl gap-3 sm:grid-cols-2" : "w-full lg:w-64 lg:shrink-0"}>
       {distributor && canEdit && <div role="group" aria-label="Custo utilizado" className="min-w-0 rounded-xl border border-line bg-surface-subtle p-3">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Custo utilizado</p>
+        <p className="text-[11px] font-bold uppercase tracking-wide text-muted">Custo da oferta</p>
         <p className="mt-1 text-xl font-black tabular-nums text-ink">{pricing?.unitCostCents === undefined ? "Indisponível" : formatCurrency(pricing.unitCostCents / 100)}</p>
         <p className="mt-1 text-xs leading-5 text-muted">Melhor oferta elegível para este EAN.</p>
         <p className="mt-1 text-xs font-semibold text-ink">{pricing ? `${pricing.supplier} · ${pricingStatus}` : "Sem oferta elegível para venda"}</p>
+        {preservedBase && <p className="mt-1 text-xs text-muted">Base usada no preço: <strong>{preservedBase}</strong></p>}
         <Button className="mt-3 min-h-10 w-full" disabled={!product.ean} onClick={() => setOffersOpen(true)} size="sm" type="button" variant="secondary">Comparar / editar custos</Button>
         {!product.ean && <p className="mt-1 text-xs leading-5 text-muted">Cadastre o EAN para comparar e editar os custos das distribuidoras.</p>}
       </div>}
@@ -118,7 +121,8 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
             <div className="grid gap-3 rounded-xl border border-line bg-surface-subtle p-4">
               <p className="text-xs font-black uppercase tracking-wide text-muted">Preço</p>
               {distributor ? <>
-                <div className="flex flex-wrap justify-between gap-3 text-sm"><span>Custo utilizado: <strong>{pricing?.unitCostCents !== undefined ? formatCurrency(pricing.unitCostCents / 100) : "não disponível"}</strong></span><span>Venda após ajuste: <strong>{preview === null ? "aguarda oferta" : formatCurrency(preview)}</strong></span></div>
+                <div className="flex flex-wrap justify-between gap-3 text-sm"><span>Custo da oferta: <strong>{pricing?.unitCostCents !== undefined ? formatCurrency(pricing.unitCostCents / 100) : "não disponível"}</strong></span><span>Venda após ajuste: <strong>{preview === null ? "aguarda oferta" : formatCurrency(preview)}</strong></span></div>
+                {preservedBase && <p className="text-xs text-muted">Base usada no preço: <strong>{preservedBase}</strong></p>}
                 {pricing && <p className="text-xs font-semibold text-amber-800">{pricing.supplier} · {pricingStatus}. Confira custo e disponibilidade antes de salvar.</p>}
                 <label className="grid gap-2 text-sm font-bold">Acréscimo sobre o custo (%)<Input inputMode="decimal" value={markup} onChange={event => setMarkup(event.target.value)} required /></label>
                 <p className="text-xs leading-5 text-muted">O preço acompanha o custo elegível do mesmo EAN, conforme a resolução comercial do servidor. Acréscimo não é margem líquida. Pedidos em aberto impedem alterar o percentual.</p>

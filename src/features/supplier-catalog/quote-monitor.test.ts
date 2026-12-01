@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { resolveSupplierOffer, withCommerceAvailability } from "./commerce";
 import { recordAnbDisplayObservation, recordSupplierAbsence, recordSupplierQuote, type SupplierQuoteInput } from "./quote-monitor";
@@ -36,7 +37,7 @@ function fixture({ previousCost = 5000, reservation = false } = {}) {
       update: async ({ where, data }: { where: { id: string }; data: object }) => Object.assign(observations.get(where.id)!, data),
     },
   } as unknown as Prisma.TransactionClient;
-  return { tx, product, observations };
+  return { tx, product, observations, setReservation: (active: boolean) => { reservation = active; } };
 }
 
 test("observação ANB por EAN guarda o preço de tela somente no histórico", async () => {
@@ -83,6 +84,10 @@ test("grava o custo observado de R$ 48 e mantém a base de R$ 50 na venda e no D
   assert.equal("supplierOffers" in sale, false);
   await recordSupplierQuote(tx, input, { apply: true });
   assert.equal(observations.size, 1);
+  assert.equal(observations.get(input.observedAt)?.evidenceDigest, createHash("sha256").update(JSON.stringify([
+    input.externalCode, input.available, input.unitCostCents, input.stockQuantity, input.substitutionTaxCents,
+    input.retailCeilingCents, input.allocationQuantity, null, null, input.validUntil, false, false,
+  ])).digest("hex"));
   await assert.rejects(recordSupplierQuote(tx, { ...input, available: false }, { apply: true, manual: true }), /observação diferente/);
   assert.equal((await recordSupplierQuote(tx, { ...input, unitCostCents: 3500, observedAt: new Date(now - 500).toISOString() }, { apply: true })).status, "DROP_BASE_KEPT");
   assert.equal(withCommerceAvailability(product, now).price, "80.00");
@@ -95,10 +100,84 @@ test("quarentena por percentual e reais e aumento normal com teto conferido", as
   const { tx, product } = fixture({ previousCost: 100 });
   assert.equal((await recordSupplierQuote(tx, { ...input, unitCostCents: 300 }, { apply: true })).status, "SPIKE_REVIEW");
   assert.equal(product.supplierOffers[0].unitCostCents, 100);
-  assert.equal((await recordSupplierQuote(tx, { ...input, unitCostCents: 300 }, { apply: true, confirmIncrease: true })).basisAfterCents, 300);
+  const confirmed = fixture({ previousCost: 100 });
+  assert.equal((await recordSupplierQuote(confirmed.tx, { ...input, unitCostCents: 300 }, { apply: true, manual: true, confirmIncrease: true, increaseReason: "Custo e unidade conferidos no fornecedor." })).basisAfterCents, 300);
   const second = { ...input, unitCostCents: 320, observedAt: new Date(now - 500).toISOString() };
-  assert.equal((await recordSupplierQuote(tx, { ...second, retailCeilingCents: 500 }, { apply: true })).status, "INELIGIBLE");
-  assert.equal((await recordSupplierQuote(tx, { ...second, observedAt: new Date(now - 400).toISOString() }, { apply: true })).basisAfterCents, 320);
+  assert.equal((await recordSupplierQuote(confirmed.tx, { ...second, retailCeilingCents: 500 }, { apply: true })).status, "INELIGIBLE");
+  assert.equal((await recordSupplierQuote(confirmed.tx, { ...second, observedAt: new Date(now - 400).toISOString() }, { apply: true })).basisAfterCents, 320);
+});
+
+test("alta incomum exige revisão manual com motivo e só persiste motivo aplicado", async () => {
+  const quote = { ...input, unitCostCents: 300 };
+  for (const options of [{}, { confirmIncrease: true }, { manual: true, confirmIncrease: true }, { confirmIncrease: true, increaseReason: "Conferência manual da unidade e custo." }]) {
+    const { tx, product, observations } = fixture({ previousCost: 100 });
+    assert.equal((await recordSupplierQuote(tx, quote, { apply: true, ...options })).status, "SPIKE_REVIEW");
+    assert.equal(product.supplierOffers[0].unitCostCents, 100);
+    assert.equal(observations.get(input.observedAt)?.increaseReason ?? null, null);
+  }
+  const options = { apply: true, manual: true, confirmIncrease: true, increaseReason: "  Custo final e unidade conferidos na nota.  " };
+  const { tx, product, observations, setReservation } = fixture({ previousCost: 100 });
+  const first = await recordSupplierQuote(tx, quote, options);
+  assert.equal(first.status, "APPLIED");
+  assert.equal(observations.get(input.observedAt)?.increaseReason, options.increaseReason.trim());
+  const stored = structuredClone(observations.get(input.observedAt));
+  const retry = await recordSupplierQuote(tx, quote, options);
+  assert.equal(retry.status, "APPLIED");
+  assert.equal(retry.basisBeforeCents, first.basisBeforeCents);
+  assert.deepEqual(observations.get(input.observedAt), stored);
+  await assert.rejects(recordSupplierQuote(tx, quote, { ...options, increaseReason: "Outra justificativa para o mesmo custo." }), /observação diferente/);
+  await assert.rejects(recordSupplierQuote(tx, { ...quote, unitCostCents: 301 }, options), /observação diferente/);
+  assert.equal(product.supplierOffers[0].unitCostCents, 300);
+  // A new active holding must not reinterpret an already applied input on retry.
+  setReservation(true);
+  assert.equal((await recordSupplierQuote(tx, quote, options)).status, "APPLIED");
+  assert.deepEqual(observations.get(input.observedAt), stored);
+});
+
+test("ADMIN aprova a mesma observação pendente sem mudar o digest dos fatos e sem reescrever motivo aplicado", async () => {
+  const { tx, observations, product } = fixture({ previousCost: 100 });
+  const quote = { ...input, unitCostCents: 300 };
+  assert.equal((await recordSupplierQuote(tx, quote, { apply: true })).status, "SPIKE_REVIEW");
+  const digest = observations.get(input.observedAt)?.evidenceDigest;
+  const options = { apply: true, manual: true, confirmIncrease: true, increaseReason: "Custo e apresentação conferidos na nota." };
+  const approved = await recordSupplierQuote(tx, quote, options);
+  assert.equal(approved.status, "APPLIED");
+  assert.equal(product.supplierOffers[0].unitCostCents, 300);
+  assert.equal(observations.size, 1);
+  assert.equal(observations.get(input.observedAt)?.evidenceDigest, digest);
+  assert.equal(observations.get(input.observedAt)?.increaseReason, options.increaseReason);
+  const stored = structuredClone(observations.get(input.observedAt));
+  assert.equal((await recordSupplierQuote(tx, quote, options)).basisBeforeCents, approved.basisBeforeCents);
+  await assert.rejects(recordSupplierQuote(tx, quote, { ...options, increaseReason: "Uma justificativa diferente para esta alta." }), /observação diferente/);
+  await assert.rejects(recordSupplierQuote(tx, quote, { apply: true }), /observação diferente/);
+  await assert.rejects(recordSupplierQuote(tx, { ...quote, unitCostCents: 301 }, options), /observação diferente/);
+  assert.deepEqual(observations.get(input.observedAt), stored);
+});
+
+test("motivo rejeita tipos, tamanho e controles e não vira prova de promoção ou reserva", async () => {
+  for (const increaseReason of [null, 42, {}, true, "", "curto", "a".repeat(301), "Custo conferido\nna nota", "Custo conferido\u007fna nota"]) {
+    const { tx, observations } = fixture({ previousCost: 100 });
+    await assert.rejects(recordSupplierQuote(tx, { ...input, unitCostCents: 300 }, { apply: true, manual: true, confirmIncrease: true, increaseReason: increaseReason as string }), /justificativa/);
+    assert.equal(observations.size, 0);
+  }
+  for (const mode of ["promotion", "reservation", "regular"] as const) {
+    const { tx, observations } = fixture({ previousCost: mode === "regular" ? 290 : 100, reservation: mode === "reservation" });
+    await recordSupplierQuote(tx, { ...input, unitCostCents: 300, evidence: mode === "promotion" ? "PROMOTION" : "REGULAR" }, { apply: true, manual: true, confirmIncrease: true, increaseReason: "Custo e unidade conferidos na nota." });
+    assert.equal(observations.get(input.observedAt)?.increaseReason ?? null, null, mode);
+  }
+});
+
+test("alta do fornecedor abaixo da base preservada também exige e registra motivo quando aplicada", async () => {
+  const { tx, product, observations } = fixture({ previousCost: 100 });
+  product.supplierPricingBasis = { ean, unitCostCents: 5000 };
+  const quote = { ...input, unitCostCents: 300 };
+  assert.equal((await recordSupplierQuote(tx, quote)).status, "SPIKE_REVIEW");
+  const reason = "Alta do fornecedor conferida abaixo da base preservada.";
+  const result = await recordSupplierQuote(tx, quote, { apply: true, manual: true, confirmIncrease: true, increaseReason: reason });
+  assert.equal(result.status, "DROP_BASE_KEPT");
+  assert.equal(result.basisAfterCents, 5000);
+  assert.equal(product.supplierOffers[0].unitCostCents, 300);
+  assert.equal(observations.get(input.observedAt)?.increaseReason, reason);
 });
 
 test("falta, promoção e pagamento em andamento preservam a oferta usada na venda", async () => {

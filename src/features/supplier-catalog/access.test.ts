@@ -22,7 +22,7 @@ function input(extra: Data = {}) {
 }
 
 async function harness(options: { role?: string | null; actor?: boolean; product?: Data | null; previous?: Data | null; openOrder?: boolean; fail?: boolean } = {}) {
-  const calls = { database: 0, writes: [] as Data[], audits: [] as Data[], events: [] as string[] };
+  const calls = { database: 0, writes: [] as Data[], audits: [] as Data[], observations: [] as Data[], historySelect: {} as Data, events: [] as string[] };
   const touch = () => { calls.database++; if (options.fail) throw new Error("private database credentials and supplier costs"); };
   const readProduct = () => {
     const product = options.product === undefined ? { id: "synthetic-product", ean: "7891234567895", inventorySource: "DISTRIBUTOR" } : options.product;
@@ -38,14 +38,14 @@ async function harness(options: { role?: string | null; actor?: boolean; product
       upsert: async (args: Data) => { calls.writes.push(args); return { id: "synthetic-offer", revision: 2, ...args.create }; },
     },
     supplierInventoryReservation: { findFirst: async () => null },
-    supplierQuoteObservation: { findUnique: async () => null, create: async ({ data }: Data) => ({ id: "quote", ...data }), update: async () => ({}) },
+    supplierQuoteObservation: { findUnique: async () => null, create: async ({ data }: Data) => ({ id: "quote", ...data }), update: async ({ data }: Data) => { calls.observations.push(data); return {}; } },
     auditLog: { create: async (args: Data) => { calls.audits.push(args); return {}; } },
   };
   const fixture = {
     auth: async () => options.role === null ? null : { user: { id: "synthetic-admin", role: options.role ?? "ADMIN" } },
     prisma: { $transaction: async (callback: (db: typeof tx) => unknown) => { touch(); return callback(tx); },
       product: { findUnique: async () => { touch(); return { ...readProduct(), supplierOffers: [{ id: "synthetic-offer", unitCostCents: 200 }] }; } },
-      supplierQuoteObservation: { findMany: async () => [{ id: "quote", unitCostCents: 199 }] } },
+      supplierQuoteObservation: { findMany: async ({ select }: Data) => { calls.historySelect = select; return [{ id: "quote", unitCostCents: 199, increaseReason: "Custo conferido no documento do fornecedor." }, { id: "legacy", increaseReason: null }]; } } },
   };
   const loaded = { exports: {} as Record<string, (request: Request) => Promise<Response>> };
   vm.runInNewContext((await bundle).outputFiles[0].text, { module: loaded, exports: loaded.exports,
@@ -76,10 +76,31 @@ test("ADMIN offer reads are private, validate product and sanitize database fail
   const body = await response.json();
   assert.equal(body.data[0].unitCostCents, 200);
   assert.equal(body.history[0].unitCostCents, 199);
+  assert.equal(f.calls.historySelect.increaseReason, true);
+  assert.equal(body.history[0].increaseReason, "Custo conferido no documento do fornecedor.");
+  assert.equal(body.history[1].increaseReason, null);
   const failure = await (await harness({ fail: true })).run("GET");
   assert.equal(failure.status, 503);
   assert.match(failure.headers.get("cache-control") ?? "", /private, no-store/);
   assert.doesNotMatch(await failure.text(), /private database|credentials|supplier costs/);
+});
+
+test("ADMIN exige justificativa textual para confirmar alta e grava somente alta aplicada", async () => {
+  for (const increaseReason of [undefined, null, 42, {}, "curto", "a".repeat(301), "Conferido\nno portal"]) {
+    const f = await harness();
+    assert.equal((await f.run("POST", input({ confirmIncrease: true, increaseReason }))).status, 422);
+    assert.equal(f.calls.database, 0);
+  }
+  const previous = { ...input(), id: "synthetic-offer", unitCostCents: 100, eanNormalized: "07891234567895", observedAt: new Date(Date.now() - 120_000), validUntil: new Date(Date.now() + 60_000), reservedQuantity: 0, committedQuantity: 0 };
+  const f = await harness({ previous });
+  const response = await f.run("POST", input({ unitCostCents: 300, confirmIncrease: true, increaseReason: "  Custo e unidade conferidos no fornecedor.  " }));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "APPLIED");
+  assert.equal(f.calls.observations[0].increaseReason, "Custo e unidade conferidos no fornecedor.");
+  const promotion = await harness({ previous });
+  assert.equal((await promotion.run("POST", input({ unitCostCents: 300, promotion: true, confirmIncrease: true }))).status, 200);
+  assert.equal(promotion.calls.writes.length, 0);
+  assert.equal(promotion.calls.observations.length, 0);
 });
 
 test("offer POST rejects cross-origin, missing origin, non-JSON, malformed and oversized bodies before persistence", async () => {

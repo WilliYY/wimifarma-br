@@ -32,7 +32,7 @@ const bundle = build({
       const kind=new URLSearchParams(location.search).get('kind');
       const base=${JSON.stringify(product)};
       function FixtureApp(){
-        const [product,setProduct]=useState(kind==='physical'?{...base,inventorySource:'PHARMACY',price:'4.20',supplierPricing:null}:kind==='no-offer'?{...base,supplierPricing:null}:base);
+        const [product,setProduct]=useState(kind==='physical'?{...base,inventorySource:'PHARMACY',price:'4.20',supplierPricing:null}:kind==='no-offer'?{...base,supplierPricing:null}:kind==='lower-cost'?{...base,supplierPricing:{...base.supplierPricing,unitCostCents:4800,pricingBaseCents:5000,unitPriceCents:7500}}:kind==='equal-base'?{...base,supplierPricing:{...base.supplierPricing,pricingBaseCents:base.supplierPricing.unitCostCents}}:base);
         const [reloads,setReloads]=useState(0);
         async function reload(){const response=await fetch('/api/admin/produtos/distributor');if(!response.ok)throw new Error('Falha sintética ao recarregar');setProduct((await response.json()).data);setReloads(count=>count+1);}
         return <><p>QA: somente dados sintéticos</p><output aria-label="Recargas do catálogo">{reloads}</output><ProductQuickControls product={product} canEdit={kind!=='readonly'} onSaved={reload}/><Toaster/></>;
@@ -144,6 +144,33 @@ test("sem oferta elegível não inventa custo nem usa preço legado como venda",
       await expect(card).not.toContainText(/R\$/);
     }
   }, "no-offer");
+});
+
+test("custo da oferta menor distingue a base preservada no cartão e no ajuste", async () => {
+  await fixture(async (page, state) => {
+    const cost = page.getByRole("group", { name: "Custo utilizado", exact: true });
+    await expect(cost).toContainText("Custo da oferta");
+    await expect(cost).toContainText(/R\$\s*48,00/);
+    await expect(cost).toContainText(/Base usada no preço:\s*R\$\s*50,00/);
+    await expect(page.getByRole("group", { name: "Preço de venda", exact: true })).toContainText(/R\$\s*75,00/);
+    await page.getByRole("button", { name: "Editar venda e classificação" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText(/Custo da oferta:\s*R\$\s*48,00/);
+    await expect(dialog).toContainText(/Base usada no preço:\s*R\$\s*50,00/);
+    await expect(dialog).toContainText(/Venda após ajuste:\s*R\$\s*75,00/);
+    await page.getByLabel("Acréscimo sobre o custo (%)", { exact: true }).fill("60");
+    await expect(dialog).toContainText(/Venda após ajuste:\s*R\$\s*80,00/);
+    assert.deepEqual(state.writes, []);
+  }, "lower-cost");
+});
+
+test("base igual ao custo não acrescenta linha no cartão nem no ajuste", async () => {
+  await fixture(async page => {
+    await expect(page.getByText(/Base usada no preço/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Editar venda e classificação" }).click();
+    await expect(page.getByText(/Base usada no preço/)).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toContainText(/Venda após ajuste:\s*R\$\s*3,00/);
+  }, "equal-base");
 });
 
 test("consulta sem edição não expõe custo recebido nem controles privilegiados", async () => {

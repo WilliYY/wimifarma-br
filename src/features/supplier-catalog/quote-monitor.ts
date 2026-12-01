@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import type { Prisma, SupplierCode } from "@/generated/prisma/client";
 import { PaymentError } from "@/features/payments/schema";
 import { normalizeGtin, resolveSupplierOffer } from "./commerce";
@@ -8,6 +9,7 @@ import { SupplierCatalogOfferSchema, type SupplierCatalogOfferInput } from "./sc
 export type SupplierQuoteInput = Omit<SupplierCatalogOfferInput, "replenishAllocation"> & { evidence?: "REGULAR" | "PROMOTION" };
 type QuoteIdentity = { productId: string; supplier: SupplierCode; eanNormalized: string; observedAt: Date };
 const businessDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", dateStyle: "short" });
+export const SupplierIncreaseReasonSchema = z.string().regex(/^[^\p{Cc}]*$/u).trim().min(10).max(300);
 
 async function readProduct(tx: Prisma.TransactionClient, productId: string, ean: string, lock: boolean) {
   if (lock) {
@@ -31,11 +33,14 @@ async function recordObservation(tx: Prisma.TransactionClient, identity: QuoteId
   status: string;
   basisBeforeCents: number | null;
   basisAfterCents: number | null;
-}) {
+}, increaseReason?: string) {
   const where = { productId_supplier_eanNormalized_observedAt: identity };
   const existing = await tx.supplierQuoteObservation.findUnique({ where });
   if (existing) {
     if ((existing.evidenceDigest ?? undefined) !== details.evidenceDigest || existing.unitCostCents !== details.unitCostCents || (existing.displayPriceCents ?? undefined) !== details.displayPriceCents || existing.stockQuantity !== details.stockQuantity || existing.promotion !== details.promotion || existing.validUntil?.getTime() !== details.validUntil?.getTime()) {
+      throw new PaymentError("Já existe uma observação diferente nesse horário para esta apresentação.", 409);
+    }
+    if (existing.increaseReason != null && existing.increaseReason !== increaseReason) {
       throw new PaymentError("Já existe uma observação diferente nesse horário para esta apresentação.", 409);
     }
     return existing;
@@ -87,8 +92,11 @@ export async function recordSupplierAbsence(tx: Prisma.TransactionClient, input:
 }
 
 export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: SupplierQuoteInput, options: {
-  apply?: boolean; confirmIncrease?: boolean; manual?: boolean; replenishAllocation?: boolean;
+  apply?: boolean; confirmIncrease?: boolean; manual?: boolean; replenishAllocation?: boolean; increaseReason?: string;
 } = {}) {
+  const reason = options.increaseReason === undefined ? undefined : SupplierIncreaseReasonSchema.safeParse(options.increaseReason);
+  if (reason && !reason.success) throw new PaymentError("Informe uma justificativa de 10 a 300 caracteres, sem caracteres de controle.", 422);
+  const increaseReason = reason?.success ? reason.data : undefined;
   const parsed = SupplierCatalogOfferSchema.safeParse(input);
   if (!parsed.success || !parsed.data.eanNormalized) throw new PaymentError("Revise EAN, custo e validade da conferência.", 422);
   const { replenishAllocation: _replenish, eanNormalized: ean, ...fields } = parsed.data;
@@ -118,6 +126,9 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   const ownTerms = resolveSupplierOffer({ ...productWithCandidate, supplierOffers: [candidate] }, 1, now);
   const after = fields.available && next ? Math.max(before ?? 0, next.pricingBaseCents) : before;
   const newBasis = after ? { ean, unitCostCents: after } : null;
+  const unusualIncrease = (comparedCost !== null && isUnusualSupplierIncrease(comparedCost, fields.unitCostCents)) ||
+    (before !== null && after !== null && isUnusualSupplierIncrease(before, after));
+  const confirmedIncrease = options.manual === true && options.confirmIncrease === true && increaseReason !== undefined;
 
   let status = fields.available && before !== null && fields.unitCostCents < before
     ? (fields.unitCostCents * 100 >= before * 85 ? "DROP_WITHIN_TOLERANCE" : "DROP_BASE_KEPT") : "APPLIED";
@@ -125,10 +136,7 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   else if ((!fields.available || fields.stockQuantity === 0) && !options.manual) status = "UNAVAILABLE";
   else if (promotion) status = "PROMOTION_RECORDED";
   else if (fields.available && !ownTerms) status = "INELIGIBLE";
-  else if (fields.available && !options.confirmIncrease && (
-    (comparedCost !== null && isUnusualSupplierIncrease(comparedCost, fields.unitCostCents)) ||
-    (before !== null && after !== null && isUnusualSupplierIncrease(before, after))
-  )) status = "SPIKE_REVIEW";
+  else if (fields.available && unusualIncrease && !confirmedIncrease) status = "SPIKE_REVIEW";
   else if (ownTerms && newBasis && !resolveSupplierOffer({ ...productWithCandidate, supplierPricingBasis: newBasis, supplierOffers: [candidate] }, 1, now)) status = "INELIGIBLE";
   else if (previous && (previous.eanNormalized !== ean || previous.externalCode !== fields.externalCode) && await tx.orderItem.findFirst({
     where: { supplierOfferId: previous.id, order: { status: { notIn: ["COMPLETED", "CANCELED"] } } }, select: { id: true },
@@ -141,11 +149,13 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   if (!options.apply) return { ...result, offer: null };
 
   const identity = { productId: product.id, supplier: fields.supplier, eanNormalized: ean, observedAt };
-  const existing = await recordObservation(tx, identity, { ...result, validUntil, stockQuantity: fields.stockQuantity, unitCostCents: fields.unitCostCents, promotion, evidenceDigest });
-  if (!canPublish) return { ...result, offer: null };
+  // Approval can follow a pending observation with the exact same immutable quote facts.
+  // Once applied, its stored reason cannot be replaced by a retry.
+  const existing = await recordObservation(tx, identity, { ...result, validUntil, stockQuantity: fields.stockQuantity, unitCostCents: fields.unitCostCents, promotion, evidenceDigest }, increaseReason);
   if (previous && previous.observedAt.getTime() === observedAt.getTime()) {
     return { status: existing.status, basisBeforeCents: existing.basisBeforeCents, basisAfterCents: existing.basisAfterCents, offer: null };
   }
+  if (!canPublish) return { ...result, offer: null };
 
   const offer = await tx.supplierCatalogOffer.upsert({
     where: { productId_supplier: { productId: product.id, supplier: fields.supplier } },
@@ -155,6 +165,8 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   if (newBasis && readSupplierPricingBasis(product.supplierPricingBasis, ean) !== after) {
     await tx.product.update({ where: { id: product.id }, data: { supplierPricingBasis: newBasis } });
   }
-  await tx.supplierQuoteObservation.update({ where: { id: existing.id }, data: result });
+  await tx.supplierQuoteObservation.update({ where: { id: existing.id }, data: { ...result,
+    increaseReason: fields.available && unusualIncrease && confirmedIncrease ? increaseReason : null,
+  } });
   return { ...result, offer, previousCommittedQuantity: previous?.committedQuantity ?? 0 };
 }

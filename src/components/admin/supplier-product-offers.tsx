@@ -27,6 +27,7 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
   const [available,setAvailable] = useState(false);
   const [replenish,setReplenish] = useState(false);
   const [confirmIncrease, setConfirmIncrease] = useState(false);
+  const [increaseReason, setIncreaseReason] = useState("");
   const [promotion, setPromotion] = useState(false);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState("");
@@ -52,7 +53,7 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
   function changeSupplier(value: string) {
     if (busy || value === supplier) return;
     setSupplier(value);setCode("");setCost("");setSubstitutionTax("");setCeiling("");setStock("");setAvailable(false);setReplenish(false);
-    setConfirmIncrease(false); setPromotion(false);
+    setConfirmIncrease(false); setIncreaseReason(""); setPromotion(false);
     setMessage("Distribuidor alterado. Os dados da proposta anterior foram limpos. Informe e confira código, custo, ST, teto, saldo e disponibilidade desta distribuidora antes de salvar.");
   }
   function reviewOffer(offer: Offer) {
@@ -65,7 +66,7 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
     setCeiling(offer.retailCeilingCents == null ? "" : (offer.retailCeilingCents/100).toFixed(2));
     setStock(offer.stockQuantity == null ? "" : String(offer.stockQuantity));
     setSubstitutionTax("");setAvailable(false);setReplenish(false);
-    setConfirmIncrease(false); setPromotion(false);
+    setConfirmIncrease(false); setIncreaseReason(""); setPromotion(false);
     setMessage(`Oferta ${supplierOfferLabel(offer.supplier)} carregada para revisão. Confira código, custo, teto e saldo antes de salvar. Confira novamente a ST e a disponibilidade; salvar sem marcar disponibilidade registra a oferta como indisponível.`);
   }
   const sortedOffers = [...offers].sort((a,b)=>Number(b.supplier===selectedSupplier)-Number(a.supplier===selectedSupplier)||a.unitCostCents-b.unitCostCents||a.supplier.localeCompare(b.supplier));
@@ -76,11 +77,12 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
       const substitutionTaxCents=supplier==="PROFARMA"?decimalToMinorUnits(substitutionTax):null;
       const retailCeilingCents=ceiling.trim()?decimalToMinorUnits(ceiling):null;
       if(unitCostCents===null || unitCostCents<1 || (ceiling.trim()&&(retailCeilingCents===null||retailCeilingCents<1)) || !code.trim() || (stock.trim() && !/^\d+$/.test(stock.trim()))) throw new Error("Confira custo, teto de venda, código e saldo inteiro (ou deixe o saldo desconhecido).");
+      if (confirmIncrease && !promotion && (increaseReason.trim().length < 10 || increaseReason.trim().length > 300 || /\p{Cc}/u.test(increaseReason))) throw new Error("Informe uma justificativa de 10 a 300 caracteres, sem caracteres de controle.");
       const now=new Date();
-      const response=await fetch("/api/admin/fornecedores/ofertas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,supplier,externalCode:code,eanNormalized:ean,unitCostCents,substitutionTaxCents,retailCeilingCents,available,stockQuantity:stock.trim()?Number(stock):null,allocationQuantity:5,replenishAllocation:replenish,promotion,confirmIncrease,observedAt:new Date(now.getTime()-1000).toISOString(),validUntil:new Date(now.getTime()+24*60*60_000-1000).toISOString()})});
+      const response=await fetch("/api/admin/fornecedores/ofertas",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({productId,supplier,externalCode:code,eanNormalized:ean,unitCostCents,substitutionTaxCents,retailCeilingCents,available,stockQuantity:stock.trim()?Number(stock):null,allocationQuantity:5,replenishAllocation:replenish,promotion,confirmIncrease:confirmIncrease&&!promotion,...(confirmIncrease&&!promotion?{increaseReason:increaseReason.trim()}:{}),observedAt:new Date(now.getTime()-1000).toISOString(),validUntil:new Date(now.getTime()+24*60*60_000-1000).toISOString()})});
       const payload=await response.json();if(!response.ok)throw new Error(typeof payload.error==="string"?payload.error:"Não foi possível salvar a oferta.");
       setReload(current => current + 1);
-      setConfirmIncrease(false); setPromotion(false);
+      setConfirmIncrease(false); setIncreaseReason(""); setPromotion(false);
       if (!payload.data) { setMessage(observationLabels[payload.status] ?? "Conferência registrada no histórico."); return; }
       setSubstitutionTax("");setAvailable(false);setReplenish(false);
       const savedMessage = isMedicine&&supplier==="PROFARMA"&&substitutionTaxCents===null?"Conferência salva. A oferta fica pendente até a conferência da ST.":!available?"Conferência salva como indisponível.":observationLabels[payload.status] ? `Conferência salva. ${observationLabels[payload.status]}.` : "Conferência salva.";
@@ -119,8 +121,9 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
     <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={available} onChange={e=>setAvailable(e.target.checked)} />Conferi agora: o fornecedor permite comprar esta apresentação.</label>
     <p className="text-xs font-normal leading-5 text-muted">Revise os dados antes de salvar. Salvar sem marcar a disponibilidade registra a oferta como indisponível. A ST exige nova conferência.</p>
     <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={replenish} onChange={e=>setReplenish(e.target.checked)} />Renovar a cota histórica de cinco unidades após esta conferência. Reservas pendentes continuam descontadas.</label>
-    <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={promotion} onChange={e=>setPromotion(e.target.checked)} />Registrar como promoção temporária do fornecedor.</label>
+    <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={promotion} onChange={e=>{setPromotion(e.target.checked);setConfirmIncrease(false);setIncreaseReason("");}} />Registrar como promoção temporária do fornecedor.</label>
     <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={confirmIncrease && !promotion} disabled={promotion} onChange={e=>setConfirmIncrease(e.target.checked)} />Conferi o EAN e a unidade no fornecedor. Confirmo um possível aumento fora do padrão.</label>
+    {confirmIncrease && <label className="grid gap-1 text-xs">Justificativa do aumento fora do padrão<Input value={increaseReason} disabled={promotion} minLength={10} maxLength={300} required={!promotion} onChange={e=>setIncreaseReason(e.target.value)} /><span className="font-normal text-muted">Descreva o motivo conferido, de 10 a 300 caracteres. A justificativa fica no histórico somente quando a alta é aplicada.</span></label>}
     <Button type="button" onClick={()=>void save()} disabled={busy}>{busy?"Salvando…":"Salvar conferência da oferta"}</Button>
     {message && <p role="status" className="text-xs font-normal leading-5 text-ink">{message}</p>}
   </div>;

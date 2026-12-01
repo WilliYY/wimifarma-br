@@ -193,6 +193,7 @@ model SupplierQuoteObservation {
   stockQuantity Int?
   promotion Boolean @default(false)
   evidenceDigest String?
+  increaseReason String?
   status String
   basisBeforeCents Int?
   basisAfterCents Int?
