@@ -26,6 +26,7 @@ type ProductStructuredDataInput = ProductMetaDescriptionInput & {
   category?: string | null;
   ean: string | null;
   imageUrl: string | null;
+  inventorySource?: "PHARMACY" | "DISTRIBUTOR";
   price: number;
   rating: {
     average: number | null;
@@ -87,6 +88,8 @@ export function buildProductStructuredData(input: ProductStructuredDataInput) {
   const imageUrl = absoluteProductImageUrl(input.imageUrl);
   const normalizedEan = input.ean?.trim() ?? "";
   const validGtin = isValidGtin(normalizedEan);
+  const orderableFromSupplier = input.inventorySource === "DISTRIBUTOR" && input.stock > 0;
+  const availability = input.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock";
 
   return {
     "@context": "https://schema.org",
@@ -116,7 +119,7 @@ export function buildProductStructuredData(input: ProductStructuredDataInput) {
     name: normalizeInlineText(input.name),
     offers: {
       "@type": "Offer",
-      availability: input.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+      availability: orderableFromSupplier ? undefined : availability,
       itemCondition: "https://schema.org/NewCondition",
       price: input.price.toFixed(2),
       priceCurrency: "BRL",

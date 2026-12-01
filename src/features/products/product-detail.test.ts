@@ -102,6 +102,27 @@ test("gera dados estruturados de produto apenas com informacoes reais", () => {
   assert.equal(structuredData.offers.price, "9.99");
 });
 
+test("encomenda aceita preserva o preco sem anunciar estoque fisico", () => {
+  const offer = {
+    brand: null,
+    description: null,
+    ean: null,
+    imageUrl: null,
+    inventorySource: "DISTRIBUTOR" as const,
+    name: "Produto de teste sob encomenda",
+    price: 11.5,
+    rating: { average: null, count: 0 },
+    sku: null,
+    slug: "produto-sob-encomenda",
+    stock: 999,
+  };
+  const markup = buildProductStructuredData(offer);
+
+  assert.equal(markup.offers.price, "11.50");
+  assert.doesNotMatch(serializeProductStructuredData(markup), /"availability"/);
+  assert.equal(buildProductStructuredData({ ...offer, stock: 0 }).offers.availability, "https://schema.org/OutOfStock");
+});
+
 test("serializa JSON-LD sem permitir fechar a tag script", () => {
   const serialized = serializeProductStructuredData({
     description: "</script><script>alert(1)</script>",

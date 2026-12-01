@@ -192,6 +192,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     description,
     ean: product.ean,
     imageUrl: product.imageUrl,
+    inventorySource: product.inventorySource,
     name: product.name,
     price: currentPrice,
     rating: summarizeProductReviews([]),

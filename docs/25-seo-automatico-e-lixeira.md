@@ -8,6 +8,7 @@ O lojista solicitou descoberta automática dos produtos atuais/futuros no Google
 
 - Todo produto publicado já recebe URL pública, título, descrição, canonical, dados estruturados e inclusão dinâmica no sitemap. Reforçar a apresentação desse funcionamento no admin e fornecer feed público atualizado para leitura programada pelo Merchant Center, sem enviar anúncios ou prometer aprovação/indexação.
 - A Busca orgânica e o Merchant Center são diferentes: medicamentos podem ter página rastreável, enquanto o feed comercial conserva as regras de elegibilidade. Conexão inicial da conta Google e análise das políticas continuam externas ao site.
+- O JSON-LD mantém preço para itens compráveis sob encomenda, mas omite disponibilidade enquanto o limite de encomenda for o único sinal. O estoque de loja mantém `InStock`/`OutOfStock`. O feed do Merchant Center continua filtrando a origem própria.
 - Exclusão manda o produto para lixeira, arquiva ofertas vinculadas e libera sua posição na vitrine. Produto sai da loja, pesquisa e sitemap imediatamente. Nenhum produto existente é excluído como parte desta implantação.
 - Retenção de **dois meses de calendário**, calculada em UTC, preservando o horário e ajustando para o último dia do mês quando necessário. O admin mostra o prazo exato no fuso de São Paulo.
 - Restauração antes do prazo retorna como rascunho, preservando foto, preço e estoque, sem republicar promoções. Exclusão/restauração usam controle de concorrência e auditoria.
