@@ -19,7 +19,7 @@ const inputMessages = new Set([
   "Observation is expired, future or older than approved evidence.", "Unconfirmed commercial evidence; retain previous offer.",
   "Unapproved final price source.", "Explicit current absence for the exact approved EAN required.",
   "Existing product required.", "Report SHA-256 mismatch.",
-  "Use --report <original-part.json> --accounts <approved-accounts.json> [--sha256 <hash>] [--apply].",
+  "Use --report <original-part.json> --accounts <approved-accounts.json> [--sha256 <hash>] [--sync-availability] [--apply].",
 ]);
 const paymentMessages = new Set([
   "A conferência precisa corresponder ao EAN do produto de distribuidor.",
@@ -127,7 +127,7 @@ export function planCotadorObservation(report: Report, taskIndex: number, row: R
   return input;
 }
 
-/** Absence is historical only: never zero a cost, allocation or previous offer. */
+/** Preserve costs and allocations. Only explicit evidence can mark a supplier out of stock. */
 export function planCotadorAbsence(report: Report, taskIndex: number, row: Record<string, unknown>, target: Target, now = Date.now()) {
   const task = report.tasks[taskIndex];
   const product = report.products[task.productIndex];
@@ -149,12 +149,12 @@ export function planCotadorAbsence(report: Report, taskIndex: number, row: Recor
 
 async function main() {
   const { values } = parseArgs({ options: { report: { type: "string" }, accounts: { type: "string" },
-    sha256: { type: "string" }, apply: { type: "boolean", default: false }, help: { type: "boolean", default: false } } });
+    sha256: { type: "string" }, "sync-availability": { type: "boolean", default: false }, apply: { type: "boolean", default: false }, help: { type: "boolean", default: false } } });
   if (values.help) {
-    console.log("tsx scripts/import-cotador-observations.ts --report <original-part.json> --accounts <approved-accounts.json> [--sha256 <hash>] [--apply]\nDry-run is the default. Reads one original Cotador schemaVersion 2 part (up to 50 products). SHA-256 checks file integrity, not source authenticity. No purchasing or portal access.");
+    console.log("tsx scripts/import-cotador-observations.ts --report <original-part.json> --accounts <approved-accounts.json> [--sha256 <hash>] [--sync-availability] [--apply]\nDry-run is the default. Reads one original Cotador schemaVersion 2 part (up to 50 products). SHA-256 checks file integrity, not source authenticity. No purchasing or portal access.");
     return;
   }
-  if (!values.report || !values.accounts) throw new Error("Use --report <original-part.json> --accounts <approved-accounts.json> [--sha256 <hash>] [--apply].");
+  if (!values.report || !values.accounts) throw new Error("Use --report <original-part.json> --accounts <approved-accounts.json> [--sha256 <hash>] [--sync-availability] [--apply].");
   const bytes = await readFile(values.report);
   const hash = createHash("sha256").update(bytes).digest("hex");
   if (values.sha256 && values.sha256 !== hash) throw new Error("Report SHA-256 mismatch.");
@@ -186,7 +186,7 @@ async function main() {
           output.push({ ...context, status: "REVIEW", reason: sanitizeCotadorError(error) });
           continue;
         }
-        const decision = absence ? await recordSupplierAbsence(tx, absence, { apply: values.apply })
+        const decision = absence ? await recordSupplierAbsence(tx, absence, { apply: values.apply, syncAvailability: values["sync-availability"] })
           : await recordSupplierQuote(tx, input!, { apply: values.apply });
         output.push({ ...context, status: decision.status, basisBeforeCents: decision.basisBeforeCents, basisAfterCents: decision.basisAfterCents });
       }

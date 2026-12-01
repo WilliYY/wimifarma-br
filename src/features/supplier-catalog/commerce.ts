@@ -65,11 +65,11 @@ export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "ean
   const isMedicine = requiresSupplierTaxEvidence(product);
   // Prefer current eligible observations. For the demand policy, retain the last
   // structurally valid offer without rewriting its dates or inventory accounting.
-  // A monitored shortage is stored in history. An explicit withdrawal can disable the offer.
+  // Explicit supplier stock zero also blocks purchases made on demand.
   return (product.supplierOffers ?? []).flatMap(offer => {
     const observedAt = new Date(offer.observedAt).getTime();
     const validUntil = new Date(offer.validUntil).getTime();
-    if (!offer.available || !hasRequiredSupplierTax(offer, isMedicine) || normalizeGtin(offer.eanNormalized) !== ean ||
+    if (!offer.available || offer.stockQuantity === 0 || !hasRequiredSupplierTax(offer, isMedicine) || normalizeGtin(offer.eanNormalized) !== ean ||
       !Number.isSafeInteger(offer.unitCostCents) || offer.unitCostCents < 1 || offer.unitCostCents > 100_000_000 ||
       !Number.isFinite(observedAt) || !Number.isFinite(validUntil) || observedAt > now ||
       (validUntil <= now && product.supplierDemandAllowed !== true) ||

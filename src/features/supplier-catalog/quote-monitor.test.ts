@@ -13,7 +13,7 @@ const input: SupplierQuoteInput = { productId: "synthetic", supplier: "ANB", ext
   available: true, stockQuantity: 2, observedAt: new Date(now - 1000).toISOString(), validUntil: new Date(now + 290_000).toISOString() };
 
 function fixture({ previousCost = 5000, reservation = false } = {}) {
-  const product = { id: input.productId, inventorySource: "DISTRIBUTOR" as const, ean, eanNormalized: ean, price: "99.00", stock: 0,
+  const product = { id: input.productId, status: "ACTIVE", inventorySource: "DISTRIBUTOR" as const, ean, eanNormalized: ean, price: "99.00", stock: 0,
     supplierPricingBasis: null as unknown, supplierMarkupBps: 6000,
     supplierOffers: [{ ...input, id: "offer", eanNormalized: ean, unitCostCents: previousCost, observedAt: new Date(now - 86_400_000),
       validUntil: new Date(now - 1), reservedQuantity: 0, committedQuantity: 0, revision: 1 }] };
@@ -24,9 +24,15 @@ function fixture({ previousCost = 5000, reservation = false } = {}) {
       findUnique: async () => product,
       update: async ({ data }: { data: { supplierPricingBasis: unknown } }) => Object.assign(product, data),
     },
-    supplierCatalogOffer: { upsert: async ({ create }: { create: object }) => Object.assign(product.supplierOffers[0], create) },
+    supplierCatalogOffer: {
+      upsert: async ({ create, update }: { create: object; update: object }) => Object.assign(product.supplierOffers[0], update ?? create),
+      update: async ({ data }: { data: object }) => Object.assign(product.supplierOffers[0], data),
+    },
     supplierInventoryReservation: { findFirst: async () => reservation ? { id: "active" } : null },
     supplierQuoteObservation: {
+      findFirst: async ({ where }: { where: { observedAt: { gt: Date }; status: { in: string[] } } }) =>
+        [...observations.values()].find(row => row.observedAt instanceof Date && row.observedAt > where.observedAt.gt &&
+          typeof row.stockQuantity === "number" && where.status.in.includes(String(row.status))) ?? null,
       findUnique: async ({ where }: { where: { productId_supplier_eanNormalized_observedAt: { observedAt: Date } } }) => observations.get(where.productId_supplier_eanNormalized_observedAt.observedAt.toISOString()),
       create: async ({ data }: { data: { observedAt: Date } }) => {
         const id = data.observedAt.toISOString();
@@ -58,6 +64,30 @@ test("observação ANB por EAN guarda o preço de tela somente no histórico", a
   assert.equal(observations.size, 1);
 });
 
+test("saldo ANB explícito muda a compra e o Avise-me sem reprecificar, com recuperação e ordem cronológica", async () => {
+  const { tx, product, observations } = fixture();
+  const start = Date.now() - 100;
+  const draft = { productId: product.id, eanNormalized: ean, observedAt: new Date(start).toISOString(),
+    displayPriceCents: 4200, evidenceDigest: "a".repeat(64), stockQuantity: 0 };
+  const before = structuredClone(product.supplierOffers[0]);
+  await recordAnbDisplayObservation(tx, draft, { syncAvailability: true });
+  assert.deepEqual(product.supplierOffers[0], before);
+  await recordAnbDisplayObservation(tx, draft, { apply: true, syncAvailability: true });
+  assert.deepEqual(product.supplierOffers[0], { ...before, stockQuantity: 0 });
+  assert.equal(observations.get(draft.observedAt)?.stockQuantity, 0);
+  assert.equal(withCommerceAvailability(product).availableForPurchase, false);
+  const unknown = { ...draft, observedAt: new Date(start + 10).toISOString(), stockQuantity: undefined };
+  await recordAnbDisplayObservation(tx, unknown, { apply: true, syncAvailability: true });
+  assert.equal(withCommerceAvailability(product).availableForPurchase, false);
+  const recovered = { ...draft, observedAt: new Date(start + 20).toISOString(), stockQuantity: 4 };
+  await recordAnbDisplayObservation(tx, recovered, { apply: true, syncAvailability: true });
+  await recordAnbDisplayObservation(tx, { ...draft, observedAt: new Date(start + 15).toISOString() }, { apply: true, syncAvailability: true });
+  assert.deepEqual(product.supplierOffers[0], { ...before, stockQuantity: 4 });
+  assert.equal(withCommerceAvailability(product).availableForPurchase, true);
+  assert.equal((await recordAnbDisplayObservation(tx, recovered, { apply: true, syncAvailability: true })).status, "ALREADY_RECORDED");
+  await assert.rejects(recordAnbDisplayObservation(tx, { ...recovered, stockQuantity: 0 }, { apply: true, syncAvailability: true }), /observação diferente/);
+});
+
 test("observação ANB de tela reconhece conflito com conferência comercial no mesmo horário", async () => {
   const { tx, product, observations } = fixture();
   const observedAt = new Date().toISOString();
@@ -67,6 +97,27 @@ test("observação ANB de tela reconhece conflito com conferência comercial no 
   }, { apply: true }), /observação diferente/);
   assert.equal(observations.size, 1);
   assert.equal(observations.get(observedAt)?.unitCostCents, 4800);
+});
+
+test("ausência exata de outro distribuidor usa saldo zero só no modo de disponibilidade", async () => {
+  const { tx, product } = fixture();
+  const offer = Object.assign(product.supplierOffers[0], { supplier: "DM" });
+  const absent = { productId: product.id, eanNormalized: ean, observedAt: new Date().toISOString(), supplier: "DM" as const, reason: "Saldo zero confirmado" };
+  await recordSupplierAbsence(tx, absent, { syncAvailability: true });
+  assert.equal(offer.stockQuantity, 2);
+  await recordSupplierAbsence(tx, absent, { apply: true, syncAvailability: true });
+  assert.equal(offer.stockQuantity, 0);
+  assert.equal(offer.available, true);
+  assert.equal(offer.unitCostCents, 5000);
+});
+
+test("saldo positivo da ANB preserva oferta retirada manualmente", async () => {
+  const { tx, product } = fixture();
+  const offer = Object.assign(product.supplierOffers[0], { available: false, stockQuantity: 0 });
+  await recordAnbDisplayObservation(tx, { productId: product.id, eanNormalized: ean, observedAt: new Date().toISOString(),
+    displayPriceCents: 4200, evidenceDigest: "a".repeat(64), stockQuantity: 4 }, { apply: true, syncAvailability: true });
+  assert.equal(offer.available, false);
+  assert.equal(offer.stockQuantity, 0);
 });
 
 test("grava o custo observado de R$ 48 e mantém a base de R$ 50 na venda e no DTO", async () => {
@@ -178,6 +229,15 @@ test("alta do fornecedor abaixo da base preservada também exige e registra moti
   assert.equal(result.basisAfterCents, 5000);
   assert.equal(product.supplierOffers[0].unitCostCents, 300);
   assert.equal(observations.get(input.observedAt)?.increaseReason, reason);
+});
+
+test("recuperar estoque com cotação mais barata mantém a base anterior", async () => {
+  const { tx, product } = fixture();
+  product.supplierOffers[0].stockQuantity = 0;
+  const quote = await recordSupplierQuote(tx, input, { apply: true });
+  assert.equal(quote.basisBeforeCents, 5000);
+  assert.equal(quote.basisAfterCents, 5000);
+  assert.equal(withCommerceAvailability(product).price, "80.00");
 });
 
 test("falta, promoção e pagamento em andamento preservam a oferta usada na venda", async () => {

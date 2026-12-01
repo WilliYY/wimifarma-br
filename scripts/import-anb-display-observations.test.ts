@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import { parseAnbDisplayEvidence, planAnbDisplayObservation, confirmAnbProductIdentity, sanitizeAnbDisplayError, anbDisplayReviewReason } from "./import-anb-display-observations";
 import { PaymentError } from "../src/features/payments/schema";
 
@@ -35,6 +36,57 @@ test("double exact evidence creates only historical display data even when comme
   assert.equal("unitCostCents" in plan(), false);
   const r = report(); delete (r.products[0] as { productId?: string }).productId;
   assert.equal(plan(r).displayPriceCents, 1234);
+});
+test("literal network stock accepts only nonnegative PostgreSQL integers, including observed zero and positive samples", () => {
+  for (const value of [0, 43, 1997, 2147483647, "0", "43", "00043", "2147483647"]) {
+    const n = network(); Object.assign(n.records[0].fields, { estoque: value });
+    assert.equal((plan(report(), n) as { stockQuantity?: number }).stockQuantity, Number(value));
+  }
+  for (const value of [undefined, null, "", " ", " 43", "43 ", "1.0", "1,0", "1e2", "+1", "-0", "-1", -1,
+    1.5, NaN, Infinity, true, {}, [], 2147483648, "2147483648", Number.MAX_SAFE_INTEGER + 1]) {
+    const n = network(); Object.assign(n.records[0].fields, { estoque: value });
+    assert.equal("stockQuantity" in plan(report(), n), false, String(value));
+    assert.equal(plan(report(), n).displayPriceCents, 1234);
+  }
+});
+test("grade cannot supply network stock or contradict its quantity or availability", () => {
+  const withStock = (value: number) => {
+    const n = network(); Object.assign(n.records[0].fields, { estoque: value }); return n;
+  };
+  for (const [stock, patch] of [[43, { stockQuantity: 42 }], [43, { stockQuantity: -1 }],
+    [43, { stockQuantity: "43" }], [43, { stockQuantity: 43, stockQuantityStatus: "invalid" }],
+    [43, { stockQuantity: 43, stockQuantityStatus: "unknown" }], [43, { availability: "unavailable" }],
+    [0, { availability: "available" }]] as const) {
+    const r = report(); Object.assign(r.tasks[0].offers[0], patch);
+    assert.equal("stockQuantity" in plan(r, withStock(stock)), false);
+  }
+  for (const [stock, patch] of [[43, { stockQuantity: 43, stockQuantityStatus: "valid", availability: "available" }],
+    [0, { stockQuantity: 0, stockQuantityStatus: "valid", availability: "unavailable" }],
+    [43, { stockQuantity: null, stockQuantityStatus: "unknown", availability: "unknown" }]] as const) {
+    const r = report(); Object.assign(r.tasks[0].offers[0], patch);
+    assert.equal((plan(r, withStock(stock)) as { stockQuantity?: number }).stockQuantity, stock);
+  }
+  const r = report(); Object.assign(r.tasks[0].offers[0], { stockQuantity: 43, stockQuantityStatus: "valid" });
+  assert.equal("stockQuantity" in plan(r), false);
+});
+test("stock retains exact evidence, HTTP head, canonical identity and time requirements", () => {
+  for (const mutate of [
+    (n: ReturnType<typeof network>) => { n.responses[0].status = 429; },
+    (n: ReturnType<typeof network>) => { n.records[0].hostname = "evil.invalid"; },
+    (n: ReturnType<typeof network>) => { n.records[0].sourceUrl += "?other=1"; },
+    (n: ReturnType<typeof network>) => { n.records[0].eanFields[0].canonicalGtin = "07891234567895"; },
+  ]) {
+    const n = network(); Object.assign(n.records[0].fields, { estoque: 43 }); mutate(n);
+    assert.throws(() => plan(report(), n));
+  }
+  const n = network(); Object.assign(n.records[0].fields, { estoque: 43 });
+  assert.throws(() => plan(report(), n, now + 86400000));
+});
+test("CLI accepts the explicit availability mode without connecting to a database for help", () => {
+  const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/import-anb-display-observations.ts",
+    "--sync-availability", "--help"], { encoding: "utf8" });
+  assert.match(output, /\[--sync-availability\]/);
+  assert.match(output, /Display-price history by default/);
 });
 test("account, original bounded part, canonical GTIN and complete task matrix are mandatory", () => {
   assert.throws(() => parseAnbDisplayEvidence(report(), network(), { ANB: "b".repeat(64) }));

@@ -33,7 +33,7 @@ A publicação requer a migração aditiva `20261126120000_supplier_quote_observ
 
 ## Histórico do preço exibido pela ANB
 
-A ANB pode devolver o EAN exato e o valor mostrado em `Unit c/ST` sem confirmar a apresentação faturada, o mínimo e a condição da conta. A partir da migração `20261127143000_supplier_display_price`, o gráfico privado pode incluir esse valor como **Preço exibido pela ANB**. O painel sinaliza a conferência pendente. A mediana usa somente os custos regulares. A observação de tela fica em `displayPriceCents`, com `unitCostCents` e saldo nulos. A operação grava exclusivamente histórico e é idempotente para a mesma evidência.
+A ANB pode devolver o EAN exato e o valor mostrado em `Unit c/ST` sem confirmar a apresentação faturada, o mínimo e a condição da conta. A partir da migração `20261127143000_supplier_display_price`, o gráfico privado pode incluir esse valor como **Preço exibido pela ANB**. O painel sinaliza a conferência pendente. A mediana usa somente os custos regulares. A observação de tela fica em `displayPriceCents`, com `unitCostCents` nulo. A operação padrão grava histórico e é idempotente para a mesma evidência.
 
 Use a parte original e o arquivo de resposta sanitizada produzidos na mesma rodada. O importador verifica conta aprovada separadamente, data de Brasília, GTIN exato, coincidência da descrição e do valor entre a grade e a resposta oficial. O histórico do dia aceita a leitura com a hora original, enquanto uma oferta comercial continua exigindo dados de compra atuais. Novos produtos e publicação de perfis de transporte seguem os fluxos descritos em [Prontidão logística](134-prontidao-logistica-publicacao.md).
 
@@ -42,3 +42,12 @@ node --import tsx scripts/import-anb-display-observations.ts --report parte-orig
 ```
 
 Por padrão, o comando é somente leitura. Use `--apply` após conferir a prévia. Restrinja os artefatos e fingerprints da conta a armazenamento privado. Para conferir o processo de compra da distribuidora, use o [manual do ANB Online](https://www.anbfarma.com.br/anb-online).
+
+
+## Disponibilidade confirmada e Avise-me
+
+A opção `--sync-availability` lê preço de tela e saldo literal da mesma resposta ANB. O saldo da resposta precisa corresponder ao EAN exato e concordar com os campos conhecidos da grade. Informe a opção na prévia e na aplicação. A observação preserva a hora original. O preço de tela continua separado do custo faturável.
+
+No importador geral, a mesma opção registra saldo zero quando o relatório original confirma indisponibilidade para a oferta e o EAN aprovados. Timeout, sessão expirada, ausência de resultado e resposta parcial ou ambígua mantêm o último saldo. Uma atualização comercial posterior segue a rotina de cotação e sua própria validação.
+
+Saldo zero confirmado exclui a oferta daquele fornecedor da vitrine e da validação de novos pedidos e pagamentos ainda pendentes. Outra oferta elegível mantém a compra disponível. Produtos com estoque próprio continuam seguindo o saldo da farmácia. Quando a compra fica indisponível, a ficha reutiliza o **Avise-me** com WhatsApp ou e-mail conforme os canais escolhidos pelo cliente. Uma leitura mais antiga não substitui um saldo mais recente. O saldo monitorado não altera custo, condição, validade comercial, reservas ou estado do pedido. Um saldo positivo não reativa oferta retirada pelo administrador nem libera restrições de receita e transporte.

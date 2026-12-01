@@ -77,6 +77,9 @@ test("public estimate calculates complete drafts without approving shipment or e
   await assert.rejects(loaded.exports.estimateProductShipping({ ...input, postalCode: "87525000" }), /indisponível/);
   assert.equal(calls.length, beforeUnavailable);
   product = { ...base, inventorySource: "DISTRIBUTOR", eanNormalized: supplierOffer.eanNormalized, stock: 0, supplierOffers: [{ ...supplierOffer, stockQuantity: 0 }] };
+  await assert.rejects(loaded.exports.estimateProductShipping({ ...input, postalCode: "87525000" }), /Avise-me/);
+  assert.equal(calls.length, beforeUnavailable);
+  product = { ...product, supplierOffers: [supplierOffer] };
   assert.equal((await loaded.exports.estimateProductShipping({ ...input, postalCode: "87525000" })).mode, "local", "supplier effective availability takes precedence over physical stock");
   product = { ...base, shippingProfile: { ...profile, enabled: true, transportReviewed: true, cargoKinds: ["general"], approvedServiceIds: [1] } };
   const ready = await loaded.exports.estimateProductShipping(input);

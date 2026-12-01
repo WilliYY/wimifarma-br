@@ -38,7 +38,7 @@ async function harness(options: { role?: string | null; actor?: boolean; product
       upsert: async (args: Data) => { calls.writes.push(args); return { id: "synthetic-offer", revision: 2, ...args.create }; },
     },
     supplierInventoryReservation: { findFirst: async () => null },
-    supplierQuoteObservation: { findUnique: async () => null, create: async ({ data }: Data) => ({ id: "quote", ...data }), update: async ({ data }: Data) => { calls.observations.push(data); return {}; } },
+    supplierQuoteObservation: { findUnique: async () => null, findFirst: async () => null, create: async ({ data }: Data) => ({ id: "quote", ...data }), update: async ({ data }: Data) => { calls.observations.push(data); return {}; } },
     auditLog: { create: async (args: Data) => { calls.audits.push(args); return {}; } },
   };
   const fixture = {

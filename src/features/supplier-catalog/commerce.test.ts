@@ -108,12 +108,21 @@ test("última oferta expirada mantém preço calculado, datas reais e reservas",
   assert.equal(resolveSupplierOffer({ ...current, supplierDemandAllowed: false }, 1, now), null);
   assert.equal(withCommerceAvailability(current, now).price, "14.00");
   assert.deepEqual(current, before);
-  assert.equal(resolveSupplierOffer({ ...current, supplierOffers: [{ ...expired, stockQuantity: 0 }] }, 1, now)?.unitPriceCents, 1400);
+  assert.equal(resolveSupplierOffer({ ...current, supplierOffers: [{ ...expired, stockQuantity: 0 }] }, 1, now), null);
   for (const changes of [{ available: false }, { unitCostCents: 0 }, { validUntil: expired.observedAt }, { validUntil: new Date(now) }, { retailCeilingCents: 1399 }, { eanNormalized: "11234567890125" }]) {
     assert.equal(resolveSupplierOffer({ ...current, supplierOffers: [{ ...expired, ...changes }] }, 1, now), null);
   }
   assert.equal(resolveSupplierOffer({ ...current, requiresPrescription: true, supplierOffers: [{ ...expired, retailCeilingCents: null }] }, 1, now), null);
   assert.equal(resolveSupplierOffer({ ...current, requiresPrescription: true, supplierOffers: [{ ...expired, supplier: "PROFARMA", substitutionTaxCents: null }] }, 1, now), null);
+});
+
+test("saldo zero confirmado exclui só o fornecedor consultado e preserva estoque próprio", () => {
+  const empty = { ...offer, stockQuantity: 0 };
+  const fallback = { ...offer, id: "dm", supplier: "DM", stockQuantity: 2, unitCostCents: 1100 };
+  const current = { ...product, stock: 0, supplierOffers: [empty, fallback] };
+  assert.equal(withCommerceAvailability(current, now).price, "17.60");
+  assert.equal(withCommerceAvailability({ ...current, supplierOffers: [empty, { ...fallback, stockQuantity: 0 }] }, now).purchaseLimit, 0);
+  assert.equal(withCommerceAvailability({ ...current, inventorySource: "PHARMACY", stock: 2, supplierOffers: [empty] }, now).purchaseLimit, 2);
 });
 
 test("oferta atual elegível tem prioridade sobre expirada mais barata", () => {

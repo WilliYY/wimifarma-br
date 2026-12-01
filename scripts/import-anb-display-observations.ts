@@ -111,7 +111,7 @@ function recordMatches(record: AnbNetwork["records"][number], gtin: string) {
   return record.eanFields.some(field => canonicalField(field.value) === gtin || field.canonicalGtin === gtin);
 }
 
-/** Display-only history: no eligibility, purchase cost, offer, allocation, stock or selling price is inferred. */
+/** Display history and optional literal stock: no purchase cost, offer, allocation or selling price is inferred. */
 export function planAnbDisplayObservation(report: AnbReport, network: AnbNetwork, taskIndex: number, now = Date.now()) {
   const task = report.tasks[taskIndex];
   const product = task && report.products[task.productIndex];
@@ -144,7 +144,17 @@ export function planAnbDisplayObservation(report: AnbReport, network: AnbNetwork
     times[0] > times[1] || times[1] > times[2] || times[2] > times[3] || times[3] > times[4] || times[4] > times[5]) {
     throw new Error("Capture must be in a completed window on the current Brazil day.");
   }
-  return { eanNormalized: product.canonicalGtin, observedAt: new Date(times[3]).toISOString(), displayPriceCents: cents };
+  const literalStock = record.fields.estoque;
+  const stock = typeof literalStock === "number" ? literalStock :
+    typeof literalStock === "string" && /^\d+$/.test(literalStock) ? Number(literalStock) : NaN;
+  const stockKnown = Number.isSafeInteger(stock) && stock >= 0 && stock <= 2147483647 &&
+    (row.stockQuantity == null || (Number.isSafeInteger(row.stockQuantity) && row.stockQuantity === stock)) &&
+    (row.stockQuantityStatus == null || row.stockQuantityStatus === "valid" && row.stockQuantity != null ||
+      row.stockQuantityStatus === "unknown" && row.stockQuantity == null) &&
+    (row.availability == null || row.availability === "unknown" ||
+      row.availability === (stock > 0 ? "available" : "unavailable"));
+  return { eanNormalized: product.canonicalGtin, observedAt: new Date(times[3]).toISOString(), displayPriceCents: cents,
+    ...(stockKnown ? { stockQuantity: stock } : {}) };
 }
 
 export function confirmAnbProductIdentity(product: AnbReport["products"][number], target: Target | null) {
@@ -159,9 +169,10 @@ export function confirmAnbProductIdentity(product: AnbReport["products"][number]
 
 async function main() {
   const { values } = parseArgs({ options: { report: { type: "string" }, network: { type: "string" }, accounts: { type: "string" },
-    sha256: { type: "string" }, "network-sha256": { type: "string" }, apply: { type: "boolean", default: false }, help: { type: "boolean", default: false } } });
+    sha256: { type: "string" }, "network-sha256": { type: "string" }, apply: { type: "boolean", default: false },
+    "sync-availability": { type: "boolean", default: false }, help: { type: "boolean", default: false } } });
   if (values.help) {
-    console.log("node --import tsx scripts/import-anb-display-observations.ts --report <part-v2.json> --network <observer.json> --accounts <approved.json> [--sha256 <hash>] [--network-sha256 <hash>] [--apply]\nDry-run by default. Current Brazil day only. Display-price history only; no commercial authority. File hashes prove integrity, not authenticity.");
+    console.log("node --import tsx scripts/import-anb-display-observations.ts --report <part-v2.json> --network <observer.json> --accounts <approved.json> [--sha256 <hash>] [--network-sha256 <hash>] [--apply] [--sync-availability]\nDry-run by default. Current Brazil day only. Display-price history by default; --sync-availability also records exact literal stock. No purchase-cost authority. File hashes prove integrity, not authenticity.");
     return;
   }
   if (!values.report || !values.network || !values.accounts) throw new Error("Use --report, --network and --accounts.");
@@ -194,14 +205,15 @@ async function main() {
         if (task.supplier !== "ANB") continue;
         let input;
         try {
-          const observation = planAnbDisplayObservation(report, network, index);
+          const { stockQuantity, ...observation } = planAnbDisplayObservation(report, network, index);
           const product = report.products[task.productIndex];
           const target = await tx.product.findUnique({ where: { eanNormalized: product.canonicalGtin },
             select: { id: true, eanNormalized: true, ean: true, inventorySource: true, name: true, brand: true, deletedAt: true } });
           const productId = confirmAnbProductIdentity(product, target);
           // Match checkout's product lock order and decline a new identity introduced mid-batch.
           if (values.apply && !lockedIds.has(productId)) throw new Error("Existing exact Product identity required.");
-          input = { ...observation, productId, evidenceDigest };
+          input = { ...observation, productId, evidenceDigest,
+            ...(values["sync-availability"] && stockQuantity !== undefined ? { stockQuantity } : {}) };
         } catch (error) {
           const reason = anbDisplayReviewReason(error);
           if (!reason) throw error;
@@ -209,8 +221,11 @@ async function main() {
           continue;
         }
         try {
-          const result = await recordAnbDisplayObservation(tx, input, { apply: values.apply });
-          results.push({ productIndex: task.productIndex, status: result.status });
+          const result = await recordAnbDisplayObservation(tx, input, { apply: values.apply,
+            ...(values["sync-availability"] && input.stockQuantity !== undefined ? { syncAvailability: true } : {}) });
+          results.push({ productIndex: task.productIndex, status: result.status,
+            ...(values["sync-availability"] ? { availability: input.stockQuantity === undefined ? "UNKNOWN" :
+              input.stockQuantity > 0 ? "AVAILABLE" : "UNAVAILABLE" } : {}) });
         } catch (error) {
           const reason = anbDisplayReviewReason(error);
           if (!reason) throw error;

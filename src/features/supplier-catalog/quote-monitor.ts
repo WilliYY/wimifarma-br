@@ -48,9 +48,21 @@ async function recordObservation(tx: Prisma.TransactionClient, identity: QuoteId
   return tx.supplierQuoteObservation.create({ data: { ...identity, ...details } });
 }
 
+function newerStockObservation(tx: Prisma.TransactionClient, { observedAt, ...scope }: QuoteIdentity) {
+  return tx.supplierQuoteObservation.findFirst({ where: { ...scope, observedAt: { gt: observedAt },
+    stockQuantity: { not: null }, status: { in: ["DISPLAY_PRICE_ONLY", "UNAVAILABLE"] } }, select: { id: true } });
+}
+
+async function syncConfirmedStock(tx: Prisma.TransactionClient, product: Awaited<ReturnType<typeof readProduct>>, identity: QuoteIdentity, stockQuantity: number) {
+  const offer = product.supplierOffers.find(row => row.supplier === identity.supplier && row.eanNormalized === identity.eanNormalized);
+  if (product.status !== "ACTIVE" || !offer?.available || offer.stockQuantity === stockQuantity || identity.observedAt <= offer.observedAt ||
+    await newerStockObservation(tx, identity)) return;
+  await tx.supplierCatalogOffer.update({ where: { id: offer.id }, data: { stockQuantity } });
+}
+
 export async function recordAnbDisplayObservation(tx: Prisma.TransactionClient, input: {
-  productId: string; eanNormalized: string; observedAt: string; displayPriceCents: number; evidenceDigest: string;
-}, options: { apply?: boolean } = {}) {
+  productId: string; eanNormalized: string; observedAt: string; displayPriceCents: number; evidenceDigest: string; stockQuantity?: number;
+}, options: { apply?: boolean; syncAvailability?: boolean } = {}) {
   const ean = normalizeGtin(input.eanNormalized);
   const observedAt = new Date(input.observedAt);
   const now = new Date();
@@ -58,12 +70,17 @@ export async function recordAnbDisplayObservation(tx: Prisma.TransactionClient, 
     !Number.isSafeInteger(input.displayPriceCents) || input.displayPriceCents < 1 || input.displayPriceCents > 100_000_000 || !/^[a-f0-9]{64}$/.test(input.evidenceDigest)) {
     throw new PaymentError("Confira a identidade, o horário e o preço exibido pela ANB.", 422);
   }
-  if (options.apply) await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${input.productId} FOR UPDATE`;
-  const product = await readProduct(tx, input.productId, ean, false);
+  const stockQuantity = options.syncAvailability ? input.stockQuantity : undefined;
+  if (stockQuantity !== undefined && (!Number.isSafeInteger(stockQuantity) || stockQuantity < 0 || stockQuantity > 2_147_483_647)) {
+    throw new PaymentError("Confira a quantidade de estoque observada na ANB.", 422);
+  }
+  if (options.apply && stockQuantity === undefined) await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${input.productId} FOR UPDATE`;
+  const product = await readProduct(tx, input.productId, ean, options.apply === true && stockQuantity !== undefined);
   const identity = { productId: product.id, eanNormalized: ean, observedAt, supplier: "ANB" as const };
   const existing = await tx.supplierQuoteObservation.findUnique({ where: { productId_supplier_eanNormalized_observedAt: identity } });
   if (existing) {
-    if (existing.status !== "DISPLAY_PRICE_ONLY" || existing.displayPriceCents !== input.displayPriceCents || existing.evidenceDigest !== input.evidenceDigest) {
+    if (existing.status !== "DISPLAY_PRICE_ONLY" || existing.displayPriceCents !== input.displayPriceCents || existing.evidenceDigest !== input.evidenceDigest ||
+      (existing.stockQuantity ?? undefined) !== stockQuantity) {
       throw new PaymentError("Já existe uma observação diferente nesse horário para esta apresentação.", 409);
     }
     return { status: "ALREADY_RECORDED" as const };
@@ -71,15 +88,16 @@ export async function recordAnbDisplayObservation(tx: Prisma.TransactionClient, 
   const status = "DISPLAY_PRICE_ONLY" as const;
   if (options.apply) {
     await tx.supplierQuoteObservation.create({ data: {
-      ...identity, status, displayPriceCents: input.displayPriceCents, evidenceDigest: input.evidenceDigest,
+      ...identity, status, displayPriceCents: input.displayPriceCents, evidenceDigest: input.evidenceDigest, stockQuantity,
     } });
+    if (stockQuantity !== undefined) await syncConfirmedStock(tx, product, identity, stockQuantity);
   }
   return { status };
 }
 
 export async function recordSupplierAbsence(tx: Prisma.TransactionClient, input: {
   productId: string; eanNormalized: string; supplier: SupplierCode; observedAt: string; reason: string;
-}, options: { apply?: boolean } = {}) {
+}, options: { apply?: boolean; syncAvailability?: boolean } = {}) {
   const ean = normalizeGtin(input.eanNormalized);
   const observedAt = new Date(input.observedAt);
   const age = Date.now() - observedAt.getTime();
@@ -87,7 +105,11 @@ export async function recordSupplierAbsence(tx: Prisma.TransactionClient, input:
   const product = await readProduct(tx, input.productId, ean, options.apply === true);
   const basis = resolveSupplierOffer({ ...product, supplierDemandAllowed: true })?.pricingBaseCents ?? readSupplierPricingBasis(product.supplierPricingBasis, ean);
   const result = { status: "UNAVAILABLE", basisBeforeCents: basis, basisAfterCents: basis };
-  if (options.apply) await recordObservation(tx, { productId: product.id, supplier: input.supplier, eanNormalized: ean, observedAt }, { ...result, unitCostCents: null, stockQuantity: null, promotion: false });
+  if (options.apply) {
+    const identity = { productId: product.id, supplier: input.supplier, eanNormalized: ean, observedAt };
+    await recordObservation(tx, identity, { ...result, unitCostCents: null, stockQuantity: options.syncAvailability ? 0 : null, promotion: false });
+    if (options.syncAvailability) await syncConfirmedStock(tx, product, identity, 0);
+  }
   return result;
 }
 
@@ -117,7 +139,9 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
     validUntil.toISOString(), promotion, options.replenishAllocation === true,
   ])).digest("hex");
   const candidate = { ...data, id: previous?.id ?? "candidate", reservedQuantity: previous?.reservedQuantity ?? 0, committedQuantity: previous?.committedQuantity ?? 0 };
-  const existingTerms = resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, 1, now);
+  // Keep the prior pricing reference while a confirmed zero pauses purchases.
+  const previousPricingOffers = product.supplierOffers.map(offer => offer.stockQuantity === 0 ? { ...offer, stockQuantity: null } : offer);
+  const existingTerms = resolveSupplierOffer({ ...product, supplierDemandAllowed: true, supplierOffers: previousPricingOffers }, 1, now);
   const before = existingTerms?.pricingBaseCents ?? readSupplierPricingBasis(product.supplierPricingBasis, ean);
   const comparedCost = previous?.available && previous.eanNormalized === ean ? previous.unitCostCents : before;
   const supplierOffers = [...product.supplierOffers.filter(row => row !== previous), candidate];
@@ -157,10 +181,12 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   }
   if (!canPublish) return { ...result, offer: null };
 
+  const newerAvailability = previous?.eanNormalized === ean ? await newerStockObservation(tx, identity) : null;
   const offer = await tx.supplierCatalogOffer.upsert({
     where: { productId_supplier: { productId: product.id, supplier: fields.supplier } },
     create: data,
-    update: { ...data, ...(options.replenishAllocation ? { committedQuantity: 0 } : {}), revision: { increment: 1 } },
+    update: { ...data, ...(newerAvailability ? { stockQuantity: previous?.stockQuantity } : {}),
+      ...(options.replenishAllocation ? { committedQuantity: 0 } : {}), revision: { increment: 1 } },
   });
   if (newBasis && readSupplierPricingBasis(product.supplierPricingBasis, ean) !== after) {
     await tx.product.update({ where: { id: product.id }, data: { supplierPricingBasis: newBasis } });

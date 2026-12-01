@@ -19,7 +19,7 @@ test("política autorizada aceita demanda maior que cota e quantidade observada 
   assert.equal(orderQuantityLimit(sale), MAX_ORDER_ITEM_QUANTITY);
   assert.equal(product.stock, 3);
   const zeroStock = { ...product, supplierOffers: [{ ...offer, stockQuantity: 0 }] };
-  assert.equal(toSaleProduct(zeroStock, now).availableForPurchase, true);
+  assert.equal(toSaleProduct(zeroStock, now).availableForPurchase, false);
   assert.equal(resolveSupplierOffer(zeroStock, 1, now), null);
 });
 
