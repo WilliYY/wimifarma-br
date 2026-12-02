@@ -21,6 +21,8 @@ A consulta da página individual busca medicamentos por todos os ingredientes an
 
 `toSaleProduct` aplica uma correção derivada somente para esse EAN exato e títulos legados reconhecidos (`Cimegrip20cp`, `Cimegrip 20cp`, `Cimegripe 20 cápsulas`) ou o título completo conferido. Marca conflitante, composição parcial/conflitante, outro título ou outro EAN impedem a correção automática. A saída passa a conter `Cimegripe 400 mg + 4 mg + 4 mg 20 cápsulas` e os três ingredientes separados, com os pares de dose conferidos.
 
+Quando a projeção pública carrega a descrição e o cadastro está vazio, a ficha desse EAN exibe a apresentação de 20 cápsulas duras confirmada pela Cimed. Textos preenchidos e os campos comerciais da base são preservados.
+
 A correção também exige que a consulta tenha carregado `brand` e `activeIngredients`: campo omitido não comprova ausência de conflito. Checkout, revisão de carrinho e o aviso de carrinho Miauby carregam esses campos de identidade junto do EAN. Consumidores de disponibilidade que não carregam a identidade completa conservam o nome original, sem enriquecimento automático. Testes do checkout e da revisão usam projeções falsas que respeitam `select`, comparando o caso válido com marca e composição conflitantes.
 
 O objeto original, banco e importações não são alterados. IDs, slug, preços, classificação, receita, estoque e disponibilidade continuam iguais. Saídas públicas, novos carrinhos e novos pedidos que usam esse DTO recebem a apresentação correta. Snapshots de pedidos existentes permanecem persistidos como estavam. Fluxos que não selecionam EAN não recebem enriquecimento por nome apenas.

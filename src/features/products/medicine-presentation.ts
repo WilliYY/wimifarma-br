@@ -41,7 +41,13 @@ export function normalizeVerifiedMedicineProduct<T extends { name?: string; ean?
   const components = cimegripePresentation.components;
   const ingredients = product.activeIngredients ?? [];
   if (ingredients.length && (ingredients.length !== components.length || !components.every(component => ingredients.filter(ingredient => component.aliases.includes(normalize(ingredient))).length === 1))) return product;
-  return { ...product, name: "Cimegripe 400 mg + 4 mg + 4 mg 20 cápsulas", activeIngredients: components.map(component => component.ingredient) };
+  const needsDescription = "description" in product && (product.description == null || typeof product.description === "string" && !product.description.trim());
+  return {
+    ...product,
+    name: "Cimegripe 400 mg + 4 mg + 4 mg 20 cápsulas",
+    activeIngredients: components.map(component => component.ingredient),
+    ...(needsDescription ? { description: "Cimegripe Cimed em embalagem com 20 cápsulas duras. Consulte a bula do fabricante para orientações de uso." } : {}),
+  };
 }
 
 /** Enrichment requires the complete verified presentation and the exact ingredient set. */

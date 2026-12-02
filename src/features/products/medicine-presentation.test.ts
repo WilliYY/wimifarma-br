@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { medicineCompositionImportIssue, normalizeVerifiedMedicineProduct, productIngredientLabel, verifiedMedicinePresentation } from "./medicine-presentation";
 
+test("descrição pública vazia recebe só a apresentação do Cimegripe conferido", () => {
+  const source = { name: "Cimegrip 20cp", ean: "7896523200576", brand: "Cimed", activeIngredients: [], description: "" };
+  assert.match(normalizeVerifiedMedicineProduct(source).description, /20 cápsulas duras/u);
+  assert.equal(normalizeVerifiedMedicineProduct({ ...source, description: "Descrição já conferida" }).description, "Descrição já conferida");
+  assert.equal(normalizeVerifiedMedicineProduct({ ...source, ean: "7896523200583" }).description, "");
+});
+
 test("Cimegrip legado é apresentado como Cimegripe somente no EAN de 20 cápsulas conferido", () => {
   const original = { name: "Cimegrip20cp", ean: "7896523200576", brand: "Cimed", activeIngredients: [] as string[], stock: 4, slug: "cimegrip-20cp" };
   const normalized = normalizeVerifiedMedicineProduct(original);
