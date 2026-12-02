@@ -6,9 +6,9 @@ import type { PublicCatalogIdentity } from "@/features/catalog-identities/types"
 import { isConsultationIdentity } from "@/features/products/consultation-catalog";
 import { ConsultationProductCard } from "./consultation-product-card";
 
-export function CatalogProductCard({ product, topicSearch = false }: { product: RelatedProductCardItem | PublicCatalogIdentity; topicSearch?: boolean }) {
+export function CatalogProductCard({ product, topicSearch = false, weeklyOffer = false }: { product: RelatedProductCardItem | PublicCatalogIdentity; topicSearch?: boolean; weeklyOffer?: boolean }) {
   if (isConsultationIdentity(product)) return <ConsultationProductCard product={product} />;
-  if (!topicSearch || !isPrescriptionSearchProduct(product)) return <PublicProductCard product={product} showShippingEstimate />;
+  if (!topicSearch || !isPrescriptionSearchProduct(product)) return <PublicProductCard product={product} showShippingEstimate weeklyOffer={weeklyOffer} />;
 
   return (
     <article className="flex h-full min-h-64 min-w-0 overflow-hidden rounded-xl border border-line bg-white shadow-[0_10px_28px_rgba(17,24,39,0.06)]">

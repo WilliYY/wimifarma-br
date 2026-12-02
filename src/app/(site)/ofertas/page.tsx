@@ -4,7 +4,7 @@ import { createPublicPageMetadata } from "@/lib/metadata";
 import { catalogFilters, catalogFiltersPath, type CatalogParams } from "@/features/products/catalog-navigation";
 export const dynamic = "force-dynamic";
 type Props = { searchParams: Promise<CatalogParams> };
-const description = "Até 200 produtos disponíveis. A seleção muda toda segunda-feira.";
+const description = "Promoções e produtos disponíveis. A seleção muda às segundas-feiras.";
 export async function generateMetadata({ searchParams }: Props) {
   const page = catalogPageNumber((await searchParams).pagina);
   return createPublicPageMetadata({ title: `Ofertas em Ivaté-PR${page > 1 ? ` - Página ${page}` : ""}`, description, path: `/ofertas${page > 1 ? `?pagina=${page}` : ""}` });

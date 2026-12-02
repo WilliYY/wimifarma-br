@@ -21,12 +21,16 @@ const bundle = build({
   } }],
 });
 
-async function fixture(role: string | null, databaseUnavailable = false) {
+async function fixture(role: string | null, databaseUnavailable = false, temporal?: { now: string; lastSeen: string[] }) {
   const calls: string[] = [];
   const recentVisitWindows: { gte: Date; lte: Date }[] = [];
+  const fixtureNow = temporal ? Date.parse(temporal.now) : 0;
   const loaded = { exports: {} as { default: () => Promise<React.ReactElement> } };
   vm.runInNewContext((await bundle).outputFiles[0].text, {
     module: loaded, exports: loaded.exports, require: createRequire(import.meta.url),
+    Date: temporal ? class extends Date {
+      constructor(value?: string | number) { super(value ?? fixtureNow); }
+    } : Date,
     console: { error: () => { calls.push("query-error"); } },
     fixture: {
       guard: async (route: string) => {
@@ -45,9 +49,12 @@ async function fixture(role: string | null, databaseUnavailable = false) {
           coupon: { count: async () => 2, aggregate: async () => ({ _sum: { usesCount: 4 } }) },
           whatsAppContact: { count: async () => 5 },
           siteVisit: { count: async (args?: { where: { lastSeenAt: { gte: Date; lte: Date } } }) => {
-            if (!args) return 21;
+            if (!args) return temporal?.lastSeen.length ?? 21;
             recentVisitWindows.push(args.where.lastSeenAt);
-            return 10;
+            return temporal ? temporal.lastSeen.filter(value => {
+              const timestamp = Date.parse(value);
+              return timestamp >= args.where.lastSeenAt.gte.getTime() && timestamp <= args.where.lastSeenAt.lte.getTime();
+            }).length : 10;
           } },
           order: { count: async ({ where }: { where: { AND: [{ status?: string }, { customerId: unknown }] } }) => {
             const purchase = where.AND[0].status === "COMPLETED";
@@ -80,6 +87,7 @@ test("real dashboard renders honest metrics, account-link counts and no demonstr
   assert.match(html, /3 com conta vinculada · 2 sem conta vinculada/);
   assert.match(html, /Sem conta vinculada não comprova compra sem login/);
   assert.match(html, /Pagamentos e frete não foram verificados/);
+  assert.match(html, /Total histórico · 10 ativos nas últimas 24 h \(janela móvel\)\. Atualize a página para reler\./);
   assert.match(html, /<time datetime="2026-10-24T15:00:00\.000Z">12:00:00<\/time>/i);
   assert.doesNotMatch(html, /nesta consulta/);
   assert.equal(f.recentVisitWindows.length, 1);
@@ -87,6 +95,25 @@ test("real dashboard renders honest metrics, account-link counts and no demonstr
   assert.equal(lte.getTime() - gte.getTime(), 24 * 60 * 60 * 1_000);
   assert.ok(html.includes(lte.toISOString()));
   assert.doesNotMatch(html, /Roadmap modular|Interesse comercial|Exemplo visual|Recharts|TanStack Table|Pedidos via WhatsApp|ao vivo/);
+});
+
+test("registered browsers use a rolling 24-hour window across Brasilia midnight, excluding old and future activity", async () => {
+  const f = await fixture("ADMIN", false, {
+    now: "2026-12-03T03:05:00.000Z", // 00:05 in Brasilia, not the start of a new 24-hour metric.
+    lastSeen: [
+      "2026-12-02T03:04:59.999Z",
+      "2026-12-02T03:05:00.000Z",
+      "2026-12-03T02:59:59.999Z",
+      "2026-12-03T03:00:00.000Z",
+      "2026-12-03T03:05:00.000Z",
+      "2026-12-03T03:05:00.001Z",
+    ],
+  });
+  const html = renderToStaticMarkup(await f.render());
+  assert.match(html, /Total histórico · 4 ativos nas últimas 24 h \(janela móvel\)/);
+  assert.match(html, /Navegadores registrados<\/p><p[^>]*>6<\/p>/);
+  assert.equal(f.recentVisitWindows[0].gte.toISOString(), "2026-12-02T03:05:00.000Z");
+  assert.equal(f.recentVisitWindows[0].lte.toISOString(), "2026-12-03T03:05:00.000Z");
 });
 
 test("STAFF retains order summaries and cannot see coupon metrics or creation action", async () => {

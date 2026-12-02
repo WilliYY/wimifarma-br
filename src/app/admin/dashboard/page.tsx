@@ -236,7 +236,7 @@ async function getDashboardMetrics(now: Date): Promise<DashboardMetric[] | null>
         value: numberFormatter.format(whatsappContacts),
       },
       {
-        description: `${numberFormatter.format(recentSiteVisitors)} nas últimas 24 h`,
+        description: `Total histórico · ${numberFormatter.format(recentSiteVisitors)} ativos nas últimas 24 h (janela móvel). Atualize a página para reler.`,
         icon: Eye,
         label: "Navegadores registrados",
         roles: ["ADMIN", "MANAGER", "STAFF"],

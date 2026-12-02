@@ -9,7 +9,7 @@ import type { PublicProductSearchItem } from "@/features/products/public-search"
 import { formatCurrency } from "@/lib/utils";
 import { productDisplayName, productTitleBrand } from "@/features/products/display-name";
 import { productIngredientLabel } from "@/features/products/medicine-presentation";
-import { productOfferDiscount } from "@/features/offers/daily-rotation";
+import { isDiscountedOffer, productOfferDiscount } from "@/features/offers/daily-rotation";
 import { ProductPmcBadge, ProductPmcPrice } from "./product-pmc";
 import { CatalogShippingBenefitBadge, CatalogShippingButton } from "./catalog-shipping-preview";
 import { diaperPackageUnitPrice } from "@/features/products/diaper-unit-price";
@@ -22,7 +22,7 @@ export type RelatedProductCardItem = PublicProductSearchItem & {
   stock: number;
 };
 
-export function PublicProductCard({ product, showShippingEstimate = false, variant = "default" }: { product: RelatedProductCardItem; showShippingEstimate?: boolean; variant?: "default" | "medicine-rail" }) {
+export function PublicProductCard({ product, showShippingEstimate = false, variant = "default", weeklyOffer = false }: { product: RelatedProductCardItem; showShippingEstimate?: boolean; variant?: "default" | "medicine-rail"; weeklyOffer?: boolean }) {
   const compact = variant === "medicine-rail";
   const alternateImageUrl = productCardAlternateImage(product);
   const imageKey = `${product.imageUrl}:${alternateImageUrl ?? ""}`;
@@ -103,6 +103,7 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
             {discount}% OFF
           </span>
         ) : null}
+        {weeklyOffer && !isDiscountedOffer(product) ? <span className="rounded-md bg-surface-subtle px-2 py-1.5 text-[0.65rem] font-bold leading-tight text-ink">Preço atual</span> : null}
         {showShippingBenefit ? <CatalogShippingBenefitBadge /> : null}
       </div>
       <div

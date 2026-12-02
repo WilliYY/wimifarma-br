@@ -6,6 +6,14 @@ O dashboard apresenta `Navegadores registrados`: total de registros `SiteVisit`,
 
 Essa medida nao identifica pessoas fisicas. Outro navegador, perfil, dispositivo ou dados do site totalmente limpos podem representar um novo visitante. Abas anonimas compartilham identidade apenas enquanto o navegador mantiver seus dados. Nao ha fingerprinting, vinculo com conta ou deduplicacao por IP. `views` representa requisicoes de visualizacao; recargas e chamadas repetidas podem aumenta-lo sem aumentar visitantes. Sinais de presenca nao incrementam `views`.
 
+### Clareza da contagem e atraso esperado — 02/12/2026
+
+O cartao explicita o total historico e os navegadores ativos na janela movel de 24 horas. A janela usa o instante da consulta menos 24 horas, inclusive nas duas bordas; nao representa o dia civil iniciado a meia-noite de Brasilia. O total e o subtitulo sao um retrato da consulta da pagina e precisam de atualizacao da pagina para nova leitura. Apenas o card de presenca online consulta automaticamente a cada 30 segundos.
+
+Contagens diferentes de visualizacoes, navegadores historicos, novos navegadores no dia, navegadores vistos no dia e presenca online sao esperadas. O banco armazena a primeira e a ultima atividade e o total acumulado de visualizacoes por navegador; esses campos nao permitem reconstruir visualizacoes por dia ou sessoes historicas de 30 minutos. O horario de Brasilia e usado para exibir o instante da consulta, sem transformar a janela de 24 horas em um filtro diario.
+
+Uma aba publica oculta ou offline para de enviar sinais. Depois de uma visita registrada, remover ou bloquear o cookie assinado deixa os heartbeats sem renovacao da presenca ate um novo registro por navegacao ou recarga; o servidor nao cria identidade por heartbeat. Esta limitacao nao comprova perda de visitas em uma lacuna de producao. A validacao temporal sintetica cobre a virada do dia em Brasilia, a borda das 24 horas e a exclusao de timestamps futuros; RBAC e a coleta sem novos identificadores pessoais permanecem preservados.
+
 ## Identidade e persistencia
 
 - O identificador local `wimifarma_visit_session_id` permanece no localStorage ate remocao dos dados do site. IDs existentes, inclusive o formato legado `visit-...`, sao preservados.

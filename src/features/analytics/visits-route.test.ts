@@ -8,7 +8,7 @@ import { NextRequest, type NextResponse } from "next/server";
 const cookieName = "wimi-visitor";
 const id = "12345678-1234-4123-8123-123456789012";
 type Visit = { sessionId: string; views: number; firstPath: string; lastPath: string; lastSeenAt: Date; ipHash?: string | null; referrer?: string | null };
-type Upsert = { where: { sessionId: string }; create: Omit<Visit, "views">; update: { lastPath: string; views: { increment: number } } };
+type Upsert = { where: { sessionId: string }; create: Omit<Visit, "views">; update: { lastPath: string; lastSeenAt: Date; views: { increment: number } } };
 const bundlePromise = build({ entryPoints: ["src/app/api/visitas/route.ts"], bundle: true, write: false, platform: "node", format: "cjs", packages: "external", plugins: [{ name: "visits-fixture", setup(builder) {
   builder.onResolve({ filter: /lib\/prisma$/ }, args => ({ path: args.path, namespace: "fixture" }));
   builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: "export const getPrisma=()=>globalThis.fixture.db;" }));
@@ -21,7 +21,7 @@ async function harness(secret: string | null = "synthetic-visitor-secret", datab
   const db = { siteVisit: { upsert: async ({ where, create, update }: Upsert) => {
     if (databaseFailure) throw new Error("private database detail");
     const existing = visits.get(where.sessionId);
-    if (existing) { existing.views += update.views.increment; existing.lastPath = update.lastPath; }
+    if (existing) { existing.views += update.views.increment; existing.lastPath = update.lastPath; existing.lastSeenAt = update.lastSeenAt; }
     else visits.set(where.sessionId, { ...create, views: 1, lastSeenAt: new Date() });
   }, updateMany: async ({ where, data }: { where: { sessionId: string; lastSeenAt: { lte: Date } }; data: { lastSeenAt: Date } }) => {
     if (databaseFailure) throw new Error("private database detail");
@@ -152,6 +152,25 @@ test("missing, tampered and deleted visitor identities cannot create visitors th
   await f.post(id, signed.cookies.get(cookieName)?.value, "/", "https://example.com", "heartbeat");
   assert.equal(f.visits.size, 0);
   assert.equal((await f.post(id, undefined, "/", "https://example.com", "unexpected")).status, 400);
+});
+
+test("losing the signed cookie pauses presence until a page view restores the same local browser", async () => {
+  const f = await harness();
+  await f.post();
+  const oldActivity = new Date(Date.now() - 2 * 60 * 60 * 1_000);
+  f.visits.get(id)!.lastSeenAt = oldActivity;
+  for (let i = 0; i < 3; i++) {
+    const response = await f.post(id, undefined, "/", "https://example.com", "heartbeat");
+    assert.equal(response.status, 204);
+    assert.equal(f.visits.get(id)!.lastSeenAt, oldActivity);
+    assert.equal(f.visits.get(id)!.views, 1);
+  }
+  const pageView = await f.post(id, undefined, "/ofertas");
+  assert.equal(pageView.status, 200);
+  assert.ok(pageView.cookies.get(cookieName)?.value);
+  assert.equal(f.visits.size, 1);
+  assert.equal(f.visits.get(id)!.views, 2);
+  assert.ok(f.visits.get(id)!.lastSeenAt > oldActivity);
 });
 
 test("cross-origin heartbeats are rejected before writing", async () => {

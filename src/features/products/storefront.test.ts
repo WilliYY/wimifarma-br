@@ -47,7 +47,9 @@ function matchesWhere(row: Record<string, unknown>, where: Record<string, unknow
     if (key === "OR") return (value as Record<string, unknown>[]).some(clause => matchesWhere(row, clause));
     if (key === "AND") return (value as Record<string, unknown>[]).every(clause => matchesWhere(row, clause));
     if (typeof value !== "object" || value === null) return row[key] === value;
-    const filter = value as { in?: unknown[]; contains?: string; equals?: unknown; path?: string[] };
+    const filter = value as { in?: unknown[]; contains?: string; equals?: unknown; path?: string[]; gt?: number | Date; some?: Record<string, unknown> };
+    if (filter.some) return Array.isArray(row[key]) && row[key].some(item => matchesWhere(item as Record<string, unknown>, filter.some!));
+    if (filter.gt !== undefined) return row[key] != null && Number(row[key]) > Number(filter.gt);
     if (filter.in) return filter.in.includes(row[key]);
     if (filter.contains !== undefined) return String(row[key] ?? "").toLowerCase().includes(filter.contains.toLowerCase());
     if (filter.path) return filter.path.reduce<unknown>((current, part) => (current as Record<string, unknown> | null)?.[part], row[key]) === filter.equals;
@@ -69,9 +71,31 @@ async function fixture(rows: object[], brands: Parameters<typeof import("./brand
   return { service: loaded.exports, query: () => query, queries, photoChecks };
 }
 
+test("vitrine elimina estoque próprio vazio e ofertas sem saldo ou vencidas na consulta de candidatos", async () => {
+  const now = Date.now();
+  const base = { status: "ACTIVE", name: "Cosmético sintético", category: "Higiene", price: "20", promotionalPrice: null };
+  const supplier = { ...base, inventorySource: "DISTRIBUTOR", ean: "1234567890128", stock: 0 };
+  const validOffer = { id: "offer", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, available: true,
+    stockQuantity: 4, allocationQuantity: 5, committedQuantity: 0, reservedQuantity: 0,
+    observedAt: new Date(now - 60000), validUntil: new Date(now + 3600000) };
+  const rows = [
+    { ...base, id: "in-store", stock: 3, inventorySource: "PHARMACY" },
+    { ...base, id: "sold-out", stock: 0, inventorySource: "PHARMACY" },
+    { ...supplier, id: "current", supplierOffers: [validOffer] },
+    { ...supplier, id: "expired", supplierOffers: [{ ...validOffer, validUntil: new Date(now - 1) }] },
+    { ...supplier, id: "unknown", supplierOffers: [{ ...validOffer, stockQuantity: null }] },
+    { ...supplier, id: "reserved", supplierOffers: [{ ...validOffer, reservedQuantity: 4 }] },
+  ];
+  const { service, queries } = await fixture(rows, [], [], false, true);
+  const result = await service.getStorefrontProducts({ offers: true });
+  assert.deepEqual(new Set(result.products.map(product => product.id)), new Set(["in-store", "current"]));
+  const candidates = rows.filter(row => matchesWhere(row, queries[0].where as Record<string, unknown>));
+  assert.deepEqual(candidates.map(row => row.id), ["in-store", "current", "reserved"]);
+});
+
 test("seleção semanal limita 200 antes dos filtros e hidrata só 24 cartões", async () => {
   const rows = Array.from({ length: 260 }, (_, index) => ({ status: "ACTIVE", id: `weekly-${index}`, name: `Sabonete ${index}`,
-    category: index % 2 ? "Higiene" : "Perfumaria", stock: 2, price: "20", promotionalPrice: null,
+    category: index % 2 ? "Higiene" : "Perfumaria", inventorySource: "PHARMACY", stock: 2, price: "20", promotionalPrice: null,
     requiresPrescription: false, isPopularPharmacy: false, activeIngredients: [], searchTerms: [], imageUrls: [] }));
   const { service, queries } = await fixture(rows, [], [], true, true);
   const first = await service.getStorefrontProducts({ offers: true });
@@ -322,7 +346,7 @@ test("disponibilidade comercial usa cotação preservada por demanda antes de or
   }
   const offers = await service.getStorefrontProducts({ offers: true });
   assert.deepEqual(offers.products.map(product => product.id), ["physical"]);
-  assert.equal(JSON.stringify(query().where), JSON.stringify({ status: "ACTIVE" }));
+  assert.equal((query().where as { status: string }).status, "ACTIVE");
 });
 
 test("ofertas usam preço resolvido, PMC atual, disponibilidade e paginação estável", async () => {
@@ -347,7 +371,7 @@ test("ofertas usam preço resolvido, PMC atual, disponibilidade e paginação es
   const all = [...first.products, ...second.products];
   assert.equal(new Set(all.map(product => product.id)).size, 33);
   assert.equal(all.find(product => product.id === "supplier-pmc")?.price, "16.00");
-  assert.equal(JSON.stringify(query().where), JSON.stringify({ status: "ACTIVE" }));
+  assert.equal((query().where as { status: string }).status, "ACTIVE");
   const byPrice = await service.getStorefrontProducts({ offers: true, sort: "preco-desc" });
   assert.equal(byPrice.products[0].price, "20");
   assert.equal((await service.getStorefrontProducts()).count, 36);

@@ -62,8 +62,17 @@ async function getCommercialStorefrontProducts({ categories, offers = false, gro
     { name: { contains: term, mode: "insensitive" as const } }, { brand: { contains: term, mode: "insensitive" as const } },
   ]) : [];
   const where: Prisma.ProductWhereInput = { status: "ACTIVE", ...(categories ? { category: { in: categories } } : {}), ...(brandNames ? { brand: { in: brandNames } } : {}), ...(group ? { OR: [{ category: { in: groupedNames } }, ...(group === "medicines" ? [{ catalogClassification: { path: ["kind"], equals: "MEDICINE" } }] : []), ...infantCandidates] } : {}) };
-  // Resolve supplier availability before sorting the full result and paginating.
-  const rows = await prisma.product.findMany({ where: offers ? { status: "ACTIVE" } : where, select: { ...catalogCandidateSelect, searchText: Boolean(query), cmedReference: offers } });
+  const now = Date.now();
+  // The weekly showcase only needs rows with a possible current source.
+  // Commerce still checks identity, allocation, pricing and logistics.
+  const weeklyCandidates: Prisma.ProductWhereInput = {
+    status: "ACTIVE",
+    OR: [
+      { inventorySource: "PHARMACY", stock: { gt: 0 } },
+      { inventorySource: "DISTRIBUTOR", supplierOffers: { some: { available: true, stockQuantity: { gt: 0 }, validUntil: { gt: new Date(now) } } } },
+    ],
+  };
+  const rows = await prisma.product.findMany({ where: offers ? weeklyCandidates : where, select: { ...catalogCandidateSelect, searchText: Boolean(query), cmedReference: offers } });
   const brandRows = brand !== undefined ? rows.filter(item => matchesPublicBrand(item, brand)) : rows;
   const groupRows = offers && group ? brandRows.filter(item => groupedNames?.includes(item.category ?? "")
     || (group === "medicines" && (item.catalogClassification as { kind?: string } | null)?.kind === "MEDICINE")
@@ -71,7 +80,6 @@ async function getCommercialStorefrontProducts({ categories, offers = false, gro
   const groupedRows = group === "beauty" ? groupRows.filter(item => (item.catalogClassification as { kind?: string } | null)?.kind !== "MEDICINE"
     && !item.requiresPrescription && !item.isPopularPharmacy && (!item.prescriptionType || item.prescriptionType === "UNREVIEWED"))
     : group === "baby" ? groupRows.filter(item => groupedNames?.includes(item.category ?? "") || isExplicitInfantCare(item)) : groupRows;
-  const now = Date.now();
   const saleRows = (offers ? rows : groupedRows).filter(item => !offers || hasCurrentOfferAvailability(item, now)).map(item => projectCatalogCandidate(item, now));
   const saleById = new Map(saleRows.map(item => [item.id, item]));
   const offerRows = offers ? selectWeeklyOffers(saleRows, new Date(now)) : [];

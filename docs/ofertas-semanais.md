@@ -2,10 +2,12 @@
 
 A rota `/ofertas` reúne até 200 produtos elegíveis. Promoções reais têm prioridade. Quando houver menos de 200 promoções, a seleção completa a meta com produtos disponíveis no preço atual. Esses cartões recebem o texto **Preço atual**. O desconto e a comparação de preço continuam sendo calculados pelas regras existentes do cartão.
 
+A página destaca a seleção da semana e organiza os cartões em até quatro colunas no desktop. Itens sem desconto exibem **Preço atual** no cartão. A navegação por categorias, os filtros, a ordenação e a compra continuam na própria página.
+
 A semana começa na segunda-feira às 00h em `America/Sao_Paulo`. A ordem e a escolha são determinísticas durante a semana, independentemente da ordem do banco. A rotação ocorre entre produtos elegíveis e mantém promoções antes dos complementos. Mudanças reais de estoque, validade e preço podem retirar itens durante a semana. Se houver menos de 200 elegíveis, a página mostra a quantidade real e nunca completa com indisponíveis.
 
 Estoque próprio usa a resolução comercial existente, incluindo bloqueio logístico. A oferta de distribuidor que define o preço do cartão precisa ter saldo numérico positivo observado, vigência e quantidade alocável. A vitrine confere essa oferta com `resolveSupplierOffer` e a política de demanda desativada. O catálogo geral, o carrinho e o checkout continuam usando suas regras de encomenda. Receita, controlados, Farmácia Popular e medicamentos sem classificação promocional consistente ficam fora.
 
-A seleção global precede filtros, busca, ordenação e paginação. Os filtros não geram outros 200 produtos. A lista usa os componentes existentes, 24 cartões por página, consulta leve de candidatos e hidratação de imagens e benefícios somente para os IDs visíveis. Identidades de consulta não entram.
+A seleção global precede filtros, busca, ordenação e paginação. Os filtros não geram outros 200 produtos. A lista usa os componentes existentes, 24 cartões por página, consulta leve de candidatos e hidratação de imagens e benefícios somente para os IDs visíveis. A consulta inicial descarta estoque próprio zerado e produtos de fornecedor sem possível oferta atual com saldo. O domínio comercial ainda confere o GTIN, os limites de alocação, a validade, o preço e a logística de cada resultado. Identidades de consulta não entram.
 
 Validação: `src/features/offers/weekly-selection.test.ts` cobre virada de semana de Brasília e ano, estabilidade, rotação, limite, deduplicação, preço preservado, catálogo curto, receita/controlados, preço inválido e oferta vencida ou sem cota. `storefront.test.ts` cobre paginação e preço oficial, ausência de identidades de consulta e preservação da política geral de encomenda.

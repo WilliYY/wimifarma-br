@@ -61,6 +61,7 @@ export function UserDirectory({ actorId }: { actorId: string }) {
   }
 
   return <div className="space-y-6">
+    <div><h2 className="text-xl font-bold text-ink">Todos os usuários</h2><p className="mt-1 text-sm text-muted">Clientes, administradores, gerentes e colaboradores, incluindo bloqueados e cadastros que ainda não entraram.</p><p className="mt-1 text-sm text-muted">A lista mostra 20 pessoas por página. Use as setas abaixo para consultar os demais cadastros.</p></div>
     <div className="grid grid-cols-2 gap-x-4 gap-y-5 border-b border-line pb-6 lg:grid-cols-4">
       {[{ label: "Cadastros", value: result?.stats.total, icon: Users }, { label: "Administradores ativos", value: result?.stats.admins, icon: ShieldCheck }, { label: "Equipe ativa", value: result?.stats.staff, icon: Users }, { label: "Clientes com compras pagas", value: result?.stats.buyers, icon: Trophy }].map(({ label, value, icon: Icon }) => <div className="flex items-center gap-3" key={label}><Icon className="h-5 w-5 shrink-0 text-emerald-700" /><div><p className="text-xs leading-5 text-muted">{label}</p><p className="text-2xl font-bold text-ink">{value ?? "..."}</p></div></div>)}
     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Loader2,
@@ -226,6 +227,10 @@ export function AdminUsersPanel({
 
   return (
     <div className="grid gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-white p-4">
+        <p className="text-sm text-muted">Esta tela gerencia os perfis de equipe selecionados. Clientes e demais acessos estão na lista completa.</p>
+        <Button asChild variant="secondary"><Link href="/admin/usuarios">Ver todos os usuários</Link></Button>
+      </div>
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardContent className="flex items-center gap-4 p-5">
