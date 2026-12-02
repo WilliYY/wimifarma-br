@@ -77,8 +77,8 @@ test("seleção semanal limita 200 antes dos filtros e hidrata só 24 cartões",
   const first = await service.getStorefrontProducts({ offers: true });
   assert.equal(first.count, 200);
   assert.equal(first.products.length, 24);
-  const all = [];
-  for (let page = 1; page <= 9; page++) all.push(...(await service.getStorefrontProducts({ offers: true, page })).products);
+  const all = [...first.products];
+  for (let page = 2; page <= 9; page++) all.push(...(await service.getStorefrontProducts({ offers: true, page })).products);
   assert.equal(new Set(all.map(row => row.id)).size, 200);
   const filtered = await service.getStorefrontProducts({ offers: true, categories: ["Higiene"] });
   assert.equal(filtered.count, all.filter(row => row.category === "Higiene").length);
