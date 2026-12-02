@@ -111,6 +111,74 @@ test("ausência exata de outro distribuidor usa saldo zero só no modo de dispon
   assert.equal(offer.unitCostCents, 5000);
 });
 
+test("ausência manual exige oferta/revisão exatas e preserva todos os outros campos", async () => {
+  const { tx, product, observations } = fixture();
+  const before = structuredClone(product);
+  const absent = { productId: product.id, eanNormalized: ean, observedAt: new Date().toISOString(), supplier: "ANB" as const, reason: "Saldo zero conferido no fornecedor" };
+  const options = { apply: true, syncAvailability: true, expectedOffer: { id: "offer", revision: 1 } };
+  await recordSupplierAbsence(tx, absent, options);
+  assert.deepEqual(product, { ...before, supplierOffers: [{ ...before.supplierOffers[0], stockQuantity: 0 }] });
+  assert.equal(observations.size, 1);
+  await assert.rejects(recordSupplierAbsence(tx, absent, options), /já está zerada/);
+  assert.equal(observations.size, 1);
+});
+
+test("ausência manual recusa conflito e observação ultrapassada antes de escrever", async () => {
+  for (const conflict of ["id", "revision", "supplier", "ean", "inactive", "withdrawn", "offer-time", "newer-stock", "same-time"]) {
+    const { tx, product, observations } = fixture();
+    const observedAt = new Date(Date.now() - 1000).toISOString();
+    const offer = product.supplierOffers[0];
+    if (conflict === "id") offer.id = "changed";
+    if (conflict === "revision") offer.revision = 2;
+    if (conflict === "supplier") Object.assign(offer, { supplier: "DM" });
+    if (conflict === "ean") offer.eanNormalized = "04006381333931";
+    if (conflict === "inactive") product.status = "DRAFT";
+    if (conflict === "withdrawn") offer.available = false;
+    if (conflict === "offer-time") offer.observedAt = new Date();
+    if (conflict === "newer-stock" || conflict === "same-time") {
+      const date = conflict === "same-time" ? new Date(observedAt) : new Date();
+      observations.set(date.toISOString(), { observedAt: date, stockQuantity: 4, status: "DISPLAY_PRICE_ONLY" });
+    }
+    const before = structuredClone(product);
+    const count = observations.size;
+    await assert.rejects(recordSupplierAbsence(tx, { productId: product.id, eanNormalized: ean, observedAt, supplier: "ANB", reason: "Saldo zero conferido no fornecedor" },
+      { apply: true, syncAvailability: true, expectedOffer: { id: "offer", revision: 1 } }), (error: unknown) => {
+      assert.equal((error as { status: number }).status, 409, conflict);
+      return true;
+    });
+    assert.deepEqual(product, before);
+    assert.equal(observations.size, count);
+  }
+});
+
+test("ausência manual revalida os cinco minutos depois da espera pelos locks", async t => {
+  const { tx, product, observations } = fixture();
+  const start = Date.now();
+  let elapsed = 0;
+  t.mock.method(Date, "now", () => start + elapsed);
+  tx.$queryRaw = (async () => { elapsed = 300_000; return []; }) as typeof tx.$queryRaw;
+  await assert.rejects(recordSupplierAbsence(tx, { productId: product.id, eanNormalized: ean, observedAt: new Date(start - 1).toISOString(),
+    supplier: "ANB", reason: "Saldo zero conferido no fornecedor" },
+  { apply: true, syncAvailability: true, expectedOffer: { id: "offer", revision: 1 } }), /Observe novamente/);
+  assert.equal(product.supplierOffers[0].stockQuantity, 2);
+  assert.equal(observations.size, 0);
+});
+
+test("ruptura manual preserva reservas e outro fornecedor ainda pode atender", async () => {
+  const { tx, product } = fixture({ reservation: true });
+  const offer = product.supplierOffers[0];
+  Object.assign(offer, { reservedQuantity: 1, committedQuantity: 1 });
+  const alternative = { ...offer, id: "dm-offer", supplier: "DM" as const, externalCode: "synthetic-dm", reservedQuantity: 0, committedQuantity: 0 };
+  product.supplierOffers.push(alternative);
+  const before = structuredClone(alternative);
+  await recordSupplierAbsence(tx, { productId: product.id, eanNormalized: ean, observedAt: new Date().toISOString(), supplier: "ANB",
+    reason: "Indisponível no fornecedor nesta conferência" }, { apply: true, syncAvailability: true, expectedOffer: { id: "offer", revision: 1 } });
+  assert.deepEqual(alternative, before);
+  assert.equal(offer.reservedQuantity, 1);
+  assert.equal(offer.committedQuantity, 1);
+  assert.equal(withCommerceAvailability(product).availableForPurchase, true);
+});
+
 test("saldo positivo da ANB preserva oferta retirada manualmente", async () => {
   const { tx, product } = fixture();
   const offer = Object.assign(product.supplierOffers[0], { available: false, stockQuantity: 0 });

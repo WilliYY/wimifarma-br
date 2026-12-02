@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-02 — Indisponibilidade confirmada por fornecedor
+
+O ADMIN pode registrar falta de estoque para uma oferta existente após confirmar o EAN exato e indicar o motivo no painel. A operação altera apenas o saldo dessa oferta e grava a observação e a auditoria sob a mesma transação. Custo, base, datas, reservas e fontes alternativas ficam preservados. O fluxo é descrito em [Cotador, histórico de custo e preparo](107-cotador-precos-e-preparo.md).
+
 ## 2026-11-22 — Recuperação por uma hora e confirmação opcional
 
 Novos códigos de recuperação de senha valem por uma hora e têm uso único. A confirmação de e-mail em Minha conta continua voluntária, com código de 15 minutos. A compra não consulta a prova de endereço. Consulte [o fluxo de recuperação](143-recuperacao-de-senha.md).

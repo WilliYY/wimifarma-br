@@ -13,6 +13,11 @@ async function form() {
   const requests: Record<string, unknown>[] = [];
   const hooks = {
     useEffect: () => {},
+    useRef: (initial: unknown) => {
+      const index = cursor++;
+      if (!(index in state)) state[index] = { current: initial };
+      return state[index];
+    },
     useState: (initial: unknown) => {
       const index = cursor++;
       if (!(index in state)) state[index] = initial;
@@ -23,7 +28,7 @@ async function form() {
     platform: "node", format: "cjs", packages: "external", jsx: "automatic", plugins: [{ name: "form-reason-fixture", setup(builder) {
       builder.onResolve({ filter: /^react$|supplier-quote-history$/ }, args => ({ path: args.path, namespace: "fixture" }));
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: args.path === "react"
-        ? "export const useState=hooks.useState; export const useEffect=hooks.useEffect; export const forwardRef=render=>render;"
+        ? "export const useState=hooks.useState; export const useEffect=hooks.useEffect; export const useRef=hooks.useRef; export const forwardRef=render=>render;"
         : "export const SupplierQuoteHistory=()=>null; export const observationLabels={};" }));
     } }] });
   const loaded = { exports: {} as { SupplierProductOffers(props: object): Node } };

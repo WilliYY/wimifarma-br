@@ -97,12 +97,29 @@ export async function recordAnbDisplayObservation(tx: Prisma.TransactionClient, 
 
 export async function recordSupplierAbsence(tx: Prisma.TransactionClient, input: {
   productId: string; eanNormalized: string; supplier: SupplierCode; observedAt: string; reason: string;
-}, options: { apply?: boolean; syncAvailability?: boolean } = {}) {
+}, options: { apply?: boolean; syncAvailability?: boolean; expectedOffer?: { id: string; revision: number } } = {}) {
   const ean = normalizeGtin(input.eanNormalized);
   const observedAt = new Date(input.observedAt);
   const age = Date.now() - observedAt.getTime();
   if (!ean || !Number.isFinite(age) || age < 0 || age >= 300_000) throw new PaymentError("Observe novamente a disponibilidade no fornecedor.", 422);
   const product = await readProduct(tx, input.productId, ean, options.apply === true);
+  // Manual absence must actually pause the selected offer, never acknowledge a stale no-op.
+  // Product and all its offers are already locked in the same order as quote confirmation.
+  if (options.expectedOffer) {
+    const lockedAge = Date.now() - observedAt.getTime();
+    if (lockedAge < 0 || lockedAge >= 300_000) throw new PaymentError("Observe novamente a disponibilidade no fornecedor.", 422);
+    if (!SupplierIncreaseReasonSchema.safeParse(input.reason).success) throw new PaymentError("Informe uma justificativa de 10 a 300 caracteres, sem caracteres de controle.", 422);
+    const offer = product.supplierOffers.find(row => row.id === options.expectedOffer!.id && row.supplier === input.supplier && row.eanNormalized === ean);
+    if (!offer || offer.revision !== options.expectedOffer.revision || product.status !== "ACTIVE" || !offer.available) {
+      throw new PaymentError("A oferta ou o produto mudou. Recarregue as ofertas.", 409);
+    }
+    if (offer.stockQuantity === 0) throw new PaymentError("A disponibilidade desta oferta já está zerada. Recarregue as ofertas.", 409);
+    const identity = { productId: product.id, supplier: input.supplier, eanNormalized: ean, observedAt };
+    if (observedAt <= offer.observedAt || await newerStockObservation(tx, identity) ||
+      await tx.supplierQuoteObservation.findUnique({ where: { productId_supplier_eanNormalized_observedAt: identity } })) {
+      throw new PaymentError("Uma conferência igual ou mais recente já foi salva. Observe novamente e recarregue as ofertas.", 409);
+    }
+  }
   const basis = resolveSupplierOffer({ ...product, supplierDemandAllowed: true })?.pricingBaseCents ?? readSupplierPricingBasis(product.supplierPricingBasis, ean);
   const result = { status: "UNAVAILABLE", basisBeforeCents: basis, basisAfterCents: basis };
   if (options.apply) {

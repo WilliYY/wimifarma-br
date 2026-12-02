@@ -21,7 +21,7 @@ function input(extra: Data = {}) {
     validUntil: new Date(observedAt.getTime() + 86_400_000).toISOString(), ...extra };
 }
 
-async function harness(options: { role?: string | null; actor?: boolean; product?: Data | null; previous?: Data | null; openOrder?: boolean; fail?: boolean } = {}) {
+async function harness(options: { role?: string | null; actor?: boolean; product?: Data | null; previous?: Data | null; openOrder?: boolean; fail?: boolean; newerStock?: boolean } = {}) {
   const calls = { database: 0, writes: [] as Data[], audits: [] as Data[], observations: [] as Data[], historySelect: {} as Data, events: [] as string[] };
   const touch = () => { calls.database++; if (options.fail) throw new Error("private database credentials and supplier costs"); };
   const readProduct = () => {
@@ -35,10 +35,11 @@ async function harness(options: { role?: string | null; actor?: boolean; product
     orderItem: { findFirst: async () => options.openOrder ? { id: "synthetic-item" } : null },
     supplierCatalogOffer: {
       findUnique: async () => options.previous ?? null,
+      update: async (args: Data) => { calls.writes.push(args); Object.assign(options.previous!, args.data); return options.previous; },
       upsert: async (args: Data) => { calls.writes.push(args); return { id: "synthetic-offer", revision: 2, ...args.create }; },
     },
     supplierInventoryReservation: { findFirst: async () => null },
-    supplierQuoteObservation: { findUnique: async () => null, findFirst: async () => null, create: async ({ data }: Data) => ({ id: "quote", ...data }), update: async ({ data }: Data) => { calls.observations.push(data); return {}; } },
+    supplierQuoteObservation: { findUnique: async () => null, findFirst: async () => options.newerStock ? { id: "newer" } : null, create: async ({ data }: Data) => ({ id: "quote", ...data }), update: async ({ data }: Data) => { calls.observations.push(data); return {}; } },
     auditLog: { create: async (args: Data) => { calls.audits.push(args); return {}; } },
   };
   const fixture = {
@@ -51,19 +52,85 @@ async function harness(options: { role?: string | null; actor?: boolean; product
   vm.runInNewContext((await bundle).outputFiles[0].text, { module: loaded, exports: loaded.exports,
     require: createRequire(import.meta.url), fixture, URL, Request, Response, Date, Buffer, TextDecoder, Uint8Array,
     process: { env: { AUTH_URL: "https://example.com" } }, console });
-  return { calls, run: (method: "GET" | "POST", body: unknown = input(), extra: { raw?: string; headers?: Record<string, string>; query?: string } = {}) => {
+  return { calls, run: (method: "GET" | "POST" | "PATCH", body: unknown = input(), extra: { raw?: string; headers?: Record<string, string>; query?: string } = {}) => {
     const headers = { origin: "https://example.com", "content-type": "application/json", ...extra.headers };
     return loaded.exports[method](new Request(`https://example.com/api/admin/fornecedores/ofertas${extra.query ?? "?productId=synthetic-product"}`,
-      { method, headers, ...(method === "POST" ? { body: extra.raw ?? JSON.stringify(body) } : {}) }));
+      { method, headers, ...(method !== "GET" ? { body: extra.raw ?? JSON.stringify(body) } : {}) }));
   } };
 }
 
 test("supplier offers deny anonymous, CUSTOMER, STAFF and MANAGER before database access", async () => {
-  for (const role of [null, "CUSTOMER", "STAFF", "MANAGER"]) for (const method of ["GET", "POST"] as const) {
+  for (const role of [null, "CUSTOMER", "STAFF", "MANAGER"]) for (const method of ["GET", "POST", "PATCH"] as const) {
     const f = await harness({ role });
     assert.equal((await f.run(method)).status, 401);
     assert.equal(f.calls.database, 0);
   }
+});
+
+function absenceInput(extra: Data = {}) {
+  return { productId: "synthetic-product", offerId: "synthetic-offer", supplier: "ANB", eanNormalized: "7891234567895",
+    revision: 3, observedAt: new Date(Date.now() - 1000).toISOString(), reason: "Indisponível na consulta oficial do fornecedor.", ...extra };
+}
+
+function absenceFixture(extra: Parameters<typeof harness>[0] = {}) {
+  return harness({ product: { id: "synthetic-product", status: "ACTIVE", ean: "7891234567895", inventorySource: "DISTRIBUTOR" },
+    previous: { ...input(), id: "synthetic-offer", revision: 3, stockQuantity: 5, eanNormalized: "07891234567895",
+      observedAt: new Date(Date.now() - 120_000), validUntil: new Date(Date.now() - 60_000) }, ...extra });
+}
+
+test("PATCH registra ausência exata, com ator bloqueado e uma única auditoria no retry", async () => {
+  const f = await absenceFixture();
+  const body = absenceInput();
+  const response = await f.run("PATCH", body);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { status: "UNAVAILABLE" });
+  assert.match(response.headers.get("cache-control") ?? "", /private, no-store/);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.calls.writes)), [{ where: { id: "synthetic-offer" }, data: { stockQuantity: 0 } }]);
+  assert.deepEqual(f.calls.events.slice(0, 5), ["lock", "actor", "lock", "lock", "product"]);
+  assert.equal(f.calls.audits[0].data.action, "SUPPLIER_OFFER_UNAVAILABLE");
+  assert.equal(f.calls.audits[0].data.userId, "synthetic-admin");
+  assert.equal(f.calls.audits[0].data.metadata.eanNormalized, "07891234567895");
+  assert.equal(f.calls.audits[0].data.metadata.note, body.reason);
+  assert.equal(f.calls.audits[0].data.metadata.source, "ADMIN_MANUAL");
+  assert.equal((await f.run("PATCH", body)).status, 409);
+  assert.equal(f.calls.audits.length, 1);
+  assert.equal(f.calls.writes.length, 1);
+});
+
+test("PATCH rejeita corpo, justificativa, origem e horário inválidos sem gravação", async () => {
+  for (const patch of [{ reason: "curto" }, { reason: "a".repeat(301) }, { reason: "Indisponível\nno portal" }, { reason: null },
+    { revision: "3" }, { revision: 1.5 }, { revision: -1 }, { offerId: "" }, { eanNormalized: "7891234567890" },
+    { supplier: "SANTA_CRUZ" }, { unitCostCents: 10 }, { observedAt: new Date(Date.now() + 60_000).toISOString() },
+    { observedAt: new Date(Date.now() - 300_000).toISOString() }]) {
+    const f = await absenceFixture();
+    assert.equal((await f.run("PATCH", absenceInput(patch))).status, 422, JSON.stringify(patch));
+    assert.equal(f.calls.writes.length, 0);
+    assert.equal(f.calls.audits.length, 0);
+  }
+  for (const [extra, status] of [
+    [{ headers: { origin: "https://attacker.example" } }, 403], [{ headers: { origin: "" } }, 403],
+    [{ headers: { "content-type": "text/plain" } }, 415], [{ raw: "{" }, 400], [{ raw: " ".repeat(4097) }, 413],
+  ] as const) {
+    const f = await absenceFixture();
+    assert.equal((await f.run("PATCH", absenceInput(), extra)).status, status);
+    assert.equal(f.calls.database, 0);
+  }
+});
+
+test("PATCH rejeita ADMIN revogado, revisão/identidade trocadas e saldo mais recente", async () => {
+  const revoked = await absenceFixture({ actor: false });
+  assert.equal((await revoked.run("PATCH", absenceInput())).status, 403);
+  assert.deepEqual(revoked.calls.events, ["lock", "actor"]);
+  for (const patch of [{ revision: 2 }, { offerId: "another" }, { supplier: "DM" }]) {
+    const f = await absenceFixture();
+    assert.equal((await f.run("PATCH", absenceInput(patch))).status, 409);
+    assert.equal(f.calls.audits.length, 0);
+    assert.equal(f.calls.writes.length, 0);
+  }
+  const newer = await absenceFixture({ newerStock: true });
+  assert.equal((await newer.run("PATCH", absenceInput())).status, 409);
+  assert.equal(newer.calls.writes.length, 0);
+  assert.equal(newer.calls.audits.length, 0);
 });
 
 test("ADMIN offer reads are private, validate product and sanitize database failures", async () => {

@@ -1,13 +1,14 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { decimalToMinorUnits } from "@/features/supplier-planning/form";
 import { normalizeGtin } from "@/features/products/gtin";
 import { formatCurrency } from "@/lib/utils";
 import { observationLabels, SupplierQuoteHistory, type QuoteObservation } from "./supplier-quote-history";
 
-type Offer = { id: string; supplier: string; externalCode: string; eanNormalized: string; unitCostCents: number; substitutionTaxCents: number | null; retailCeilingCents: number | null; stockQuantity: number | null; available: boolean; observedAt: string; validUntil: string; allocationQuantity: number; reservedQuantity: number; committedQuantity: number };
+type Offer = { id: string; revision: number; supplier: string; externalCode: string; eanNormalized: string; unitCostCents: number; substitutionTaxCents: number | null; retailCeilingCents: number | null; stockQuantity: number | null; available: boolean; observedAt: string; validUntil: string; allocationQuantity: number; reservedQuantity: number; committedQuantity: number };
 export function supplierOfferLabel(supplier: string): string {
   return supplier === "DM" ? "DM Paraná" : supplier === "GAM" ? "GAM / eGAM" : supplier;
 }
@@ -31,6 +32,16 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
   const [promotion, setPromotion] = useState(false);
   const [busy,setBusy] = useState(false);
   const [message,setMessage] = useState("");
+  const [unavailableReview, setUnavailableReview] = useState<{ productId: string; offer: Offer; observedAt: string; reason: string; confirmed: boolean } | null>(null);
+  const [unavailableMessage, setUnavailableMessage] = useState("");
+  const [unavailableBusy, setUnavailableBusy] = useState(false);
+  const operation = useRef(false);
+  const currentProduct = useRef(productId);
+  currentProduct.current = productId;
+  useEffect(() => {
+    setUnavailableReview(null);
+    setUnavailableMessage("");
+  }, [productId]);
   useEffect(() => {
     const abort = new AbortController();
     setLoading(true); setReadError("");
@@ -51,13 +62,13 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
     return productGtin !== null && normalizeGtin(offer.eanNormalized) === productGtin;
   }
   function changeSupplier(value: string) {
-    if (busy || value === supplier) return;
+    if (operation.current || value === supplier) return;
     setSupplier(value);setCode("");setCost("");setSubstitutionTax("");setCeiling("");setStock("");setAvailable(false);setReplenish(false);
     setConfirmIncrease(false); setIncreaseReason(""); setPromotion(false);
     setMessage("Distribuidor alterado. Os dados da proposta anterior foram limpos. Informe e confira código, custo, ST, teto, saldo e disponibilidade desta distribuidora antes de salvar.");
   }
   function reviewOffer(offer: Offer) {
-    if (busy) return;
+    if (operation.current) return;
     if (!matchesProduct(offer)) {
       setMessage("Apresentação incompatível: o EAN da oferta é inválido ou diferente do produto. Os dados não foram carregados para revisão.");
       return;
@@ -70,7 +81,44 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
     setMessage(`Oferta ${supplierOfferLabel(offer.supplier)} carregada para revisão. Confira código, custo, teto e saldo antes de salvar. Confira novamente a ST e a disponibilidade; salvar sem marcar disponibilidade registra a oferta como indisponível.`);
   }
   const sortedOffers = [...offers].sort((a,b)=>Number(b.supplier===selectedSupplier)-Number(a.supplier===selectedSupplier)||a.unitCostCents-b.unitCostCents||a.supplier.localeCompare(b.supplier));
+  function openUnavailableReview(offer: Offer) {
+    if (operation.current || loading || readError || !matchesProduct(offer) || !offer.available || offer.stockQuantity === 0) return;
+    setUnavailableMessage("");
+    setUnavailableReview({ productId, offer, observedAt: new Date().toISOString(), reason: "", confirmed: false });
+  }
+  async function confirmUnavailable() {
+    if (operation.current || !unavailableReview || unavailableReview.productId !== productId) return;
+    const review = unavailableReview;
+    const reason = review.reason.trim();
+    if (!review.confirmed || reason.length < 10 || reason.length > 300 || /\p{Cc}/u.test(reason)) {
+      setUnavailableMessage("Confirme fornecedor e EAN e informe um motivo de 10 a 300 caracteres, sem caracteres de controle.");
+      return;
+    }
+    operation.current = true;
+    setUnavailableBusy(true); setUnavailableMessage("");
+    try {
+      const response = await fetch("/api/admin/fornecedores/ofertas", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ productId: review.productId, offerId: review.offer.id, supplier: review.offer.supplier, eanNormalized: review.offer.eanNormalized, revision: review.offer.revision, observedAt: review.observedAt, reason }) });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "Não foi possível registrar a indisponibilidade.");
+      if (payload.status !== "UNAVAILABLE") throw new Error("Resposta inesperada ao registrar a indisponibilidade.");
+      if (currentProduct.current !== review.productId) return;
+      setUnavailableReview(null);
+      setReload(current => current + 1);
+      const savedMessage = `Indisponibilidade registrada somente na oferta ${supplierOfferLabel(review.offer.supplier)}. Outras fontes de compra continuam sendo avaliadas.`;
+      setUnavailableMessage(savedMessage);
+      if (onSaved) {
+        try { await onSaved(); } catch { if (currentProduct.current === review.productId) setUnavailableMessage(`${savedMessage} Não foi possível atualizar o catálogo. Recarregue a página para conferir.`); }
+      }
+    } catch (error) {
+      if (currentProduct.current !== review.productId) return;
+      setUnavailableReview(null);
+      setReload(current => current + 1);
+      setUnavailableMessage(`${error instanceof Error ? error.message : "Falha ao registrar a indisponibilidade."} Confira novamente o portal e reabra a confirmação após a atualização das ofertas.`);
+    } finally { operation.current = false; setUnavailableBusy(false); }
+  }
   async function save() {
+    if (operation.current) return;
+    operation.current = true;
     setBusy(true);setMessage("");
     try {
       const unitCostCents=decimalToMinorUnits(cost);
@@ -90,7 +138,7 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
       if(onSaved) {
         try { await onSaved(); } catch { setMessage(`${savedMessage} A oferta foi salva, mas não foi possível atualizar o catálogo. Recarregue a página para conferir o custo e a venda atuais.`); }
       }
-    } catch(error){setMessage(error instanceof Error?error.message:"Falha ao salvar a oferta.");}finally{setBusy(false);}
+    } catch(error){setMessage(error instanceof Error?error.message:"Falha ao salvar a oferta.");}finally{operation.current=false;setBusy(false);}
   }
   return <div className="min-w-0 space-y-4 rounded-xl border border-amber-200 bg-amber-50/50 p-4">
     <div><h3 className="font-bold text-ink">Ofertas das distribuidoras</h3><p className="mt-1 text-xs font-normal leading-5 text-muted">Compare os cadastros por fornecedor e custo. Confira a oferta marcada como Usada na venda. Custos menores podem estar indisponíveis ou com conferência pendente. Conferência manual de até 24 horas; a continuidade pode usar conferência vencida elegível, sem renovar suas datas. A cota histórica de cinco unidades não representa saldo real e não é reposta automaticamente.</p></div>
@@ -106,12 +154,24 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
         {isMedicine&&offer.supplier==="PROFARMA"&&offer.substitutionTaxCents==null&&<p className="font-semibold text-amber-800">Sem cálculo de ST · fora da comparação de ofertas.</p>}
         <p>Código: {offer.externalCode} · saldo real: {offer.stockQuantity == null ? "desconhecido" : offer.stockQuantity} · teto de venda: {offer.retailCeilingCents == null ? "não informado" : formatCurrency(offer.retailCeilingCents/100)}</p>
         <p>Cota histórica: {offer.allocationQuantity} · reservado: {offer.reservedQuantity} · vendido: {offer.committedQuantity} · validade: {new Date(offer.validUntil).toLocaleString("pt-BR")}</p>
-        <Button className="mt-2" type="button" size="sm" variant="secondary" disabled={busy || !matchesProduct(offer)} aria-label={`Revisar oferta ${supplierOfferLabel(offer.supplier)}`} onClick={()=>reviewOffer(offer)}>Revisar oferta</Button>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="secondary" disabled={busy || unavailableBusy || !matchesProduct(offer)} aria-label={`Revisar oferta ${supplierOfferLabel(offer.supplier)}`} onClick={()=>reviewOffer(offer)}>Revisar oferta</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={busy || unavailableBusy || !matchesProduct(offer) || !offer.available || offer.stockQuantity === 0} aria-label={`Registrar indisponibilidade ${supplierOfferLabel(offer.supplier)} EAN ${offer.eanNormalized}`} onClick={()=>openUnavailableReview(offer)}>Registrar indisponibilidade</Button>
+        </div>
       </div>)}
     </div>
     {!loading && !readError && <SupplierQuoteHistory key={productId} history={history} ean={normalizeGtin(ean) ?? ean} basis={basis} />}
+    {unavailableReview?.productId === productId && <fieldset className="space-y-3 rounded-lg border border-amber-300 bg-white p-3" disabled={busy || unavailableBusy}>
+      <legend className="px-1 text-sm font-bold">Confirmar indisponibilidade no fornecedor</legend>
+      <p className="text-sm">Fornecedor: <strong>{supplierOfferLabel(unavailableReview.offer.supplier)}</strong> · EAN: <strong>{unavailableReview.offer.eanNormalized}</strong> · código: {unavailableReview.offer.externalCode}</p>
+      <p className="text-xs font-normal leading-5 text-muted">Use somente após confirmar no portal que esta apresentação está indisponível. Falha de consulta ou ausência de resposta não confirma ruptura. Esta ação não revisa o custo; outras fontes podem manter a compra disponível.</p>
+      <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={unavailableReview.confirmed} onChange={event=>setUnavailableReview({ ...unavailableReview, confirmed: event.target.checked })} />Conferi agora este fornecedor e EAN no portal e confirmei a indisponibilidade.</label>
+      <label className="grid gap-1 text-xs">Motivo da indisponibilidade confirmada<Textarea value={unavailableReview.reason} minLength={10} maxLength={300} required onChange={event=>setUnavailableReview({ ...unavailableReview, reason: event.target.value })} /><span className="font-normal text-muted">De 10 a 300 caracteres. O motivo fica registrado na auditoria.</span></label>
+      <div className="flex flex-wrap gap-2"><Button type="button" disabled={!unavailableReview.confirmed || unavailableReview.reason.trim().length < 10 || unavailableReview.reason.trim().length > 300 || busy || unavailableBusy} onClick={()=>void confirmUnavailable()}>{unavailableBusy ? "Registrando…" : "Confirmar indisponibilidade desta oferta"}</Button><Button type="button" variant="secondary" disabled={busy || unavailableBusy} onClick={()=>setUnavailableReview(null)}>Cancelar indisponibilidade</Button></div>
+    </fieldset>}
+    {unavailableMessage && <p role="status" className="text-xs font-normal leading-5 text-ink">{unavailableMessage}</p>}
     <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-      <label className="grid gap-1 text-xs">Distribuidor<select className="h-11 rounded-md border border-line bg-white px-3" value={supplier} disabled={busy} onChange={e=>changeSupplier(e.target.value)}><option value="ANB">ANB</option><option value="PROFARMA">Profarma</option><option value="DM">DM Paraná</option><option value="GAM">GAM / eGAM</option></select></label>
+      <label className="grid gap-1 text-xs">Distribuidor<select className="h-11 rounded-md border border-line bg-white px-3" value={supplier} disabled={busy || unavailableBusy} onChange={e=>changeSupplier(e.target.value)}><option value="ANB">ANB</option><option value="PROFARMA">Profarma</option><option value="DM">DM Paraná</option><option value="GAM">GAM / eGAM</option></select></label>
       <label className="grid gap-1 text-xs">Código no fornecedor<Input value={code} onChange={e=>setCode(e.target.value)} /></label>
       <label className="grid gap-1 text-xs">Custo final por unidade (R$)<Input inputMode="decimal" value={cost} onChange={e=>setCost(e.target.value)} /><span className="font-normal text-muted">Informe o custo final já incluindo ST. O valor de ST não será somado novamente.</span></label>
       {supplier==="PROFARMA"&&<label className="grid gap-1 text-xs">ST por unidade conferida na Profarma (R$)<Input inputMode="decimal" placeholder="Sem cálculo de ST" value={substitutionTax} onChange={e=>setSubstitutionTax(e.target.value)} /><span className="font-normal text-muted">Opcional para salvar a pendência. Informe 0 somente se o portal mostrar zero explícito; traço ou campo ausente ficam em branco.{isMedicine?" Medicamento sem cálculo de ST fica fora da comparação de ofertas.":" A ausência de ST não impede a comparação deste produto."} Confira novamente a ST a cada conferência.</span></label>}
@@ -124,7 +184,7 @@ export function SupplierProductOffers({ productId, ean, isMedicine, selectedSupp
     <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={promotion} onChange={e=>{setPromotion(e.target.checked);setConfirmIncrease(false);setIncreaseReason("");}} />Registrar como promoção temporária do fornecedor.</label>
     <label className="flex gap-2 text-sm font-normal"><input type="checkbox" checked={confirmIncrease && !promotion} disabled={promotion} onChange={e=>setConfirmIncrease(e.target.checked)} />Conferi o EAN e a unidade no fornecedor. Confirmo um possível aumento fora do padrão.</label>
     {confirmIncrease && <label className="grid gap-1 text-xs">Justificativa do aumento fora do padrão<Input value={increaseReason} disabled={promotion} minLength={10} maxLength={300} required={!promotion} onChange={e=>setIncreaseReason(e.target.value)} /><span className="font-normal text-muted">Descreva o motivo conferido, de 10 a 300 caracteres. A justificativa fica no histórico somente quando a alta é aplicada.</span></label>}
-    <Button type="button" onClick={()=>void save()} disabled={busy}>{busy?"Salvando…":"Salvar conferência da oferta"}</Button>
+    <Button type="button" onClick={()=>void save()} disabled={busy || unavailableBusy}>{busy?"Salvando…":"Salvar conferência da oferta"}</Button>
     {message && <p role="status" className="text-xs font-normal leading-5 text-ink">{message}</p>}
   </div>;
 }

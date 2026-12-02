@@ -1,6 +1,8 @@
 # Cotador, histórico de custo e preparo
 
-O pedido continua disponível a qualquer hora. Para itens de distribuidora com oferta comercial elegível, a modalidade é sob encomenda. Saldo desconhecido, saldo zero observado ou conferência vencida não pausam essa modalidade. Uma falta nova do Cotador entra no histórico sem substituir a última oferta elegível. Produto sem preço válido, com oferta retirada manualmente ou bloqueado pelas regras de receita, teto, fiscal ou logística mantém as restrições existentes. Estoque físico da loja segue a disponibilidade cadastrada.
+O pedido continua disponível a qualquer hora. Para itens de distribuidora com oferta comercial elegível, a modalidade é sob encomenda. Saldo desconhecido e conferência vencida mantêm o fluxo de encomenda quando a oferta continua elegível. Uma falta do Cotador entra no histórico. Quando a operação usa sincronização explícita de disponibilidade e a leitura atual comprova falta no EAN exato, o saldo da oferta daquele fornecedor passa a zero. Produto sem preço válido, com oferta retirada manualmente ou bloqueado pelas regras de receita, teto, fiscal ou logística mantém as restrições existentes. Estoque físico da loja segue a disponibilidade cadastrada.
+
+No painel administrativo, abra a oferta existente do fornecedor e use **Registrar indisponibilidade** depois de conferir o EAN exato no portal. A confirmação vale por cinco minutos e registra o motivo com o ADMIN na auditoria. O saldo daquela oferta passa a zero sem nova conferência de custo. A compra pode continuar se outra oferta elegível atender ao pedido. Sem fonte elegível, a ficha usa o fluxo **Avise-me**. Falha de consulta e resultado sem EAN não comprovam falta.
 
 ## Preço de distribuidora
 
