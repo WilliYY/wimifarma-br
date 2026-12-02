@@ -9,7 +9,7 @@ import { isExplicitInfantCare, type CatalogGroup } from "./home-shortcuts";
 import { catalogGroupNames, catalogSections, matchesCatalogSection, sortCatalogProducts, type CatalogSort } from "./catalog-navigation";
 import { buildProductSearchText, rankProductsForQuery } from "./public-search";
 import { buildPublicBrands, matchingBrandNames, matchesPublicBrand, type PublicBrand } from "./brands";
-import { isDiscountedOffer, rotateDailyOffers } from "@/features/offers/daily-rotation";
+import { hasCurrentOfferAvailability, selectWeeklyOffers } from "@/features/offers/weekly-selection";
 import { catalogCandidateSelect, projectCatalogCandidate } from "./catalog-projection";
 import type { PublicCatalogIdentity } from "@/features/catalog-identities/types";
 
@@ -63,23 +63,27 @@ async function getCommercialStorefrontProducts({ categories, offers = false, gro
   ]) : [];
   const where: Prisma.ProductWhereInput = { status: "ACTIVE", ...(categories ? { category: { in: categories } } : {}), ...(brandNames ? { brand: { in: brandNames } } : {}), ...(group ? { OR: [{ category: { in: groupedNames } }, ...(group === "medicines" ? [{ catalogClassification: { path: ["kind"], equals: "MEDICINE" } }] : []), ...infantCandidates] } : {}) };
   // Resolve supplier availability before sorting the full result and paginating.
-  const rows = await prisma.product.findMany({ where, select: { ...catalogCandidateSelect, searchText: Boolean(query), cmedReference: offers } });
+  const rows = await prisma.product.findMany({ where: offers ? { status: "ACTIVE" } : where, select: { ...catalogCandidateSelect, searchText: Boolean(query), cmedReference: offers } });
   const brandRows = brand !== undefined ? rows.filter(item => matchesPublicBrand(item, brand)) : rows;
-  const groupedRows = group === "beauty" ? brandRows.filter(item => (item.catalogClassification as { kind?: string } | null)?.kind !== "MEDICINE"
+  const groupRows = offers && group ? brandRows.filter(item => groupedNames?.includes(item.category ?? "")
+    || (group === "medicines" && (item.catalogClassification as { kind?: string } | null)?.kind === "MEDICINE")
+    || (group === "baby" && isExplicitInfantCare(item))) : brandRows;
+  const groupedRows = group === "beauty" ? groupRows.filter(item => (item.catalogClassification as { kind?: string } | null)?.kind !== "MEDICINE"
     && !item.requiresPrescription && !item.isPopularPharmacy && (!item.prescriptionType || item.prescriptionType === "UNREVIEWED"))
-    : group === "baby" ? brandRows.filter(item => groupedNames?.includes(item.category ?? "") || isExplicitInfantCare(item)) : brandRows;
+    : group === "baby" ? groupRows.filter(item => groupedNames?.includes(item.category ?? "") || isExplicitInfantCare(item)) : groupRows;
   const now = Date.now();
-  const saleRows = groupedRows.map(item => projectCatalogCandidate(item, now));
+  const saleRows = (offers ? rows : groupedRows).filter(item => !offers || hasCurrentOfferAvailability(item, now)).map(item => projectCatalogCandidate(item, now));
   const saleById = new Map(saleRows.map(item => [item.id, item]));
-  const offerRows = offers ? saleRows.filter(isDiscountedOffer) : [];
+  const offerRows = offers ? selectWeeklyOffers(saleRows, new Date(now)) : [];
   const offerIds = new Set(offerRows.map(item => item.id));
-  const scopeRows = offers ? groupedRows.filter(item => offerIds.has(item.id)) : groupedRows;
+  const offerPositions = new Map(offerRows.map((item, position) => [item.id, position]));
+  const scopeRows = offers ? groupedRows.filter(item => offerIds.has(item.id) && (!categories || categories.includes(item.category ?? ""))) : groupedRows;
   const subsection = catalogSections.find(item => item.id === section);
   const filtered = subsection ? scopeRows.filter(row => matchesCatalogSection(row, subsection)) : scopeRows;
   const matches = query ? rankProductsForQuery(filtered.map(row => ({ ...row, searchText: row.searchText || buildProductSearchText(row) })), query) : filtered;
   const resolved = matches.map(item => saleById.get(item.id)!);
   const products = offers && !query && (!sort || sort === "relevantes")
-    ? rotateDailyOffers(resolved, new Date(now))
+    ? resolved.sort((a, b) => offerPositions.get(a.id)! - offerPositions.get(b.id)!)
     : query && (!sort || sort === "relevantes")
     ? resolved.sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0))
     : sortCatalogProducts(resolved, sort ?? (categories || group || brand !== undefined ? "preco-asc" : "relevantes"));

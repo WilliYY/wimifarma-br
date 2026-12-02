@@ -69,6 +69,28 @@ async function fixture(rows: object[], brands: Parameters<typeof import("./brand
   return { service: loaded.exports, query: () => query, queries, photoChecks };
 }
 
+test("seleção semanal limita 200 antes dos filtros e hidrata só 24 cartões", async () => {
+  const rows = Array.from({ length: 260 }, (_, index) => ({ status: "ACTIVE", id: `weekly-${index}`, name: `Sabonete ${index}`,
+    category: index % 2 ? "Higiene" : "Perfumaria", stock: 2, price: "20", promotionalPrice: null,
+    requiresPrescription: false, isPopularPharmacy: false, activeIngredients: [], searchTerms: [], imageUrls: [] }));
+  const { service, queries } = await fixture(rows, [], [], true, true);
+  const first = await service.getStorefrontProducts({ offers: true });
+  assert.equal(first.count, 200);
+  assert.equal(first.products.length, 24);
+  const all = [];
+  for (let page = 1; page <= 9; page++) all.push(...(await service.getStorefrontProducts({ offers: true, page })).products);
+  assert.equal(new Set(all.map(row => row.id)).size, 200);
+  const filtered = await service.getStorefrontProducts({ offers: true, categories: ["Higiene"] });
+  assert.equal(filtered.count, all.filter(row => row.category === "Higiene").length);
+  assert.ok(filtered.products.every(row => all.some(selected => selected.id === row.id)));
+  const grouped = await service.getStorefrontProducts({ offers: true, group: "beauty" });
+  const dermo = await service.getStorefrontProducts({ offers: true, group: "dermo" });
+  assert.equal(grouped.count, 200);
+  assert.equal(dermo.count, 0, "filtro de grupo não pode devolver a seleção global quando não há categoria compatível");
+  const heavy = queries.filter(query => (query.select as Record<string, unknown>).imageUrls);
+  assert.ok(heavy.every(query => (query.where as { id: { in: string[] } }).id.in.length <= 24));
+});
+
 test("catálogo misto pagina depois da mesclagem e não insere consultas nas ofertas ou marcas inferidas", async () => {
   const identity: PublicCatalogIdentity = { kind: "CONSULTATION", id: "catalog:07891800002829", gtinCanonical: "07891800002829", ean: "7891800002829", name: "Shampoo sintético", categoryName: "Higiene", categorySlug: "higiene", href: "/catalogo/item/7891800002829" };
   const rows = Array.from({ length: 24 }, (_, i) => ({ id: `sale-${i}`, name: `Shampoo ${i}`, category: "Higiene", activeIngredients: [], searchTerms: [], stock: 1, price: "10", promotionalPrice: null }));
@@ -318,16 +340,16 @@ test("ofertas usam preço resolvido, PMC atual, disponibilidade e paginação es
   const first = await service.getStorefrontProducts({ offers: true });
   const second = await service.getStorefrontProducts({ offers: true, page: 2 });
   const repeated = await service.getStorefrontProducts({ offers: true });
-  assert.equal(first.count, 31);
+  assert.equal(first.count, 33);
   assert.equal(first.products.length, 24);
-  assert.equal(second.products.length, 7);
+  assert.equal(second.products.length, 9);
   assert.deepEqual(first.products.map(product => product.id), repeated.products.map(product => product.id));
   const all = [...first.products, ...second.products];
-  assert.equal(new Set(all.map(product => product.id)).size, 31);
+  assert.equal(new Set(all.map(product => product.id)).size, 33);
   assert.equal(all.find(product => product.id === "supplier-pmc")?.price, "16.00");
   assert.equal(JSON.stringify(query().where), JSON.stringify({ status: "ACTIVE" }));
   const byPrice = await service.getStorefrontProducts({ offers: true, sort: "preco-desc" });
-  assert.equal(byPrice.products[0].id, "supplier-pmc");
+  assert.equal(byPrice.products[0].price, "20");
   assert.equal((await service.getStorefrontProducts()).count, 36);
 });
 
@@ -398,11 +420,12 @@ test("filtros de ofertas refletem a seleção disponível e atalhos abrem o cat�
     { ...base, id: "rx", name: "Medicamento sintético", category: "Medicamentos", requiresPrescription: true, prescriptionType: "ORDINARY", catalogClassification: { kind: "MEDICINE" } },
   ]);
   const result = await service.getStorefrontProducts({ offers: true });
-  assert.deepEqual(result.products.map(product => product.id), ["soap"]);
+  assert.equal(result.products[0].id, "soap");
+  assert.deepEqual(new Set(result.products.map(product => product.id)), new Set(["soap", "adult", "baby"]));
   const navigation = (result as unknown as { offerNavigation: { categories: { name: string }[]; sections: string[]; browseLinks: { label: string; href: string }[] } }).offerNavigation;
   assert.ok(navigation, "Ofertas precisa de filtros próprios, sem categorias globais vazias");
-  assert.deepEqual(Array.from(navigation.categories, category => category.name), ["Higiene"]);
-  assert.deepEqual(Array.from(navigation.sections), ["bath"]);
+  assert.deepEqual(Array.from(navigation.categories, category => category.name), ["Fraldas adultas", "Higiene", "Infantil"]);
+  assert.ok(navigation.sections.includes("bath"));
   assert.ok(navigation.browseLinks.some(link => link.label === "Higiene e beleza" && link.href === "/catalogo?grupo=beauty"));
   assert.ok(navigation.browseLinks.some(link => link.label === "Infantil" && link.href === "/catalogo?grupo=baby"));
   assert.ok(navigation.browseLinks.some(link => link.label === "Fraldas adultas" && link.href === "/categorias/fraldas-adultas"));

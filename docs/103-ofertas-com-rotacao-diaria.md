@@ -1,5 +1,7 @@
 # 103 — Ofertas com rotação diária
 
+> Atualização de 01/12/2026: o contrato vigente de `/ofertas` é a [seleção semanal disponível](ofertas-semanais.md), com até 200 produtos, promoções reais prioritárias e complementos identificados no preço atual. A rotação ocorre às segundas-feiras pelo horário de Brasília. Estoque de distribuidor exige saldo numérico positivo e oferta vigente/alocável nesta vitrine. O registro diário abaixo permanece como histórico da entrega de 23/10, sem descrever a seleção atual. As regras compartilhadas de comparação de preço e PMC continuam preservadas.
+
 ## Comportamento
 
 `/ofertas` e os filtros de ofertas do catálogo passam a considerar os descontos efetivamente exibidos no card público: promoção cadastrada válida ou economia elegível sobre o PMC CMED. A seleção usa o preço e a disponibilidade comerciais resolvidos por `toSaleProduct`, incluindo os produtos de distribuidoras; não depende apenas do campo `promotionalPrice` persistido.
