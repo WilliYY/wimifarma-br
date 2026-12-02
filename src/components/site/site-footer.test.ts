@@ -76,7 +76,10 @@ test("rodapé mantém identidade, links oficiais e novas bandeiras em telas pequ
     await expect(footer.getByText("3% de desconto", { exact: true })).toBeVisible();
     await expect(footer.getByRole("link", { name: "Consultar no portal da Anvisa" })).toHaveAttribute("href", "https://consultas.anvisa.gov.br/#/");
     await expect(footer.getByRole("link", { name: "Nosso perfil no Reclame AQUI" })).toHaveAttribute("href", /reclameaqui\.com\.br\/empresa\/w-y-yoshiura/);
-    await expect(footer.getByRole("link", { name: "Encontre a Wimifarma no Google" })).toHaveAttribute("href", /maps\.app\.goo\.gl/);
+    const mapsLink = footer.getByRole("link", { name: "Encontre a Wimifarma no Google" });
+    await expect(mapsLink).toHaveAttribute("href", "https://www.google.com/maps/search/?api=1&query=Wimifarma%2C%20Ivat%C3%A9%2C%20PR&query_place_id=ChIJU9octRohjZQRtptjRN3rVkg");
+    await expect(mapsLink).toHaveAttribute("target", "_blank");
+    await expect(mapsLink).toHaveAttribute("rel", "noopener noreferrer");
     await expect(footer.locator(".site-gooey-footer__bubble")).toHaveCount(128);
     await expect(footer.locator("#wimifarma-footer-blob")).toHaveCount(1);
     assert.doesNotMatch(await footer.innerText(), /RA1000|RA Verificada|Ebit|reCAPTCHA|certificada pela Anvisa/i);

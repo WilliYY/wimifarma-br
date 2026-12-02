@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 import { assertOutputPath, buildManifest, collectSources, sanitizeCatalog, PRODUCT_SELECT } from "./prepare-ai-review";
 
@@ -163,5 +164,9 @@ test("sources have line provenance, explicit allowlist and no external transport
   assert.match(code, /SET TRANSACTION READ ONLY/);
   assert.throws(() => assertOutputPath("relative.json", process.cwd()), /ABSOLUTE/);
   assert.throws(() => assertOutputPath(`${process.cwd()}/review.json`, process.cwd()), /OUTSIDE/);
-  assert.throws(() => assertOutputPath("D:/Codex-temp/task-temp/review.json", process.cwd()), /TEMP/);
+  const filesystemRoot = path.parse(process.cwd()).root;
+  for (const directory of ["Codex-temp", "task-temp", "temp", "tmp"]) {
+    assert.throws(() => assertOutputPath(path.join(filesystemRoot, directory, "review.json"), process.cwd()), /OUTPUT_TEMP_FORBIDDEN/);
+  }
+  assert.doesNotThrow(() => assertOutputPath(path.join(filesystemRoot, "Codex-outputs", "review.json"), process.cwd()));
 });
