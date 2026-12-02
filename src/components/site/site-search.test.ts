@@ -52,7 +52,9 @@ async function fixture(width: number, run: (page: Page, requests: string[]) => P
           ...(query.startsWith("pmc") ? { requiresPrescription: query === "pmc-rx", prescriptionType: query === "pmc-rx" ? "ORDINARY" : "UNREVIEWED",
             catalogClassification: { kind: "MEDICINE", medicineClass: "GENERIC", ethical: false, otc: query !== "pmc-rx" },
             pmcReference: { amountCents: 4000, column: "PMC 0 %", publishedOn: "2026-10-09", sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file", presentation: "10 MG COM X 10", laboratory: "Laboratório sintético", registration: "1234567890123", rates: [{ label: "PMC 0 %", cents: 4000 }] } } : {}) };
-        return route.fulfill({ json: { data: { products: query === "vazio" ? [] : [product], relatedProducts: [] } } });
+        return route.fulfill({ json: { data: { products: query === "vazio" ? [] : [product], relatedProducts: [],
+          discoveryProducts: query === "vitamina" ? [{ kind: "CONSULTATION", id: "catalog:07891800002829", gtinCanonical: "07891800002829", ean: "7891800002829", name: "Vitamina sintética B12 30 comprimidos", categoryName: "Vitaminas", categorySlug: "vitaminas", href: "/catalogo/item/7891800002829" }] : [],
+        } } });
       }
       return route.abort();
     });
@@ -166,5 +168,47 @@ for (const width of [320, 390, 1280]) test(`busca ${width}px tem um limpar, avis
     assert.equal(await input.getAttribute("aria-activedescendant"), await result.getAttribute("id"));
     await input.press("Enter");
     assert.deepEqual(await page.evaluate("window.navigations"), ["/busca?q=produto"]);
+  });
+});
+
+for (const width of [320, 390, 1280]) test(`histórico real reabre preenchido sem registrar digitação em ${width}px`, async () => {
+ await fixture(width, async (page, requests) => {
+  const input = page.getByRole("combobox", { name: "Buscar produtos" });
+  for (const query of ["losartana", "vitamina C", "7896523200576", "creatina"]) {
+   if (width < 768 && !(await input.isVisible())) await page.getByRole("button", { name: "Abrir busca de produtos" }).tap();
+   await input.fill(query);
+   await expect(page.getByRole("option", { name: /Produto sintético/ })).toBeVisible();
+   await input.press("Enter");
+   if (width >= 768) await input.click();
+  }
+  if (width < 768) await page.getByRole("button", { name: "Abrir busca de produtos" }).tap();
+  else await input.click();
+  await expect(input).toHaveValue("creatina");
+  const history = page.getByRole("navigation", { name: "Últimas buscas" });
+  await expect(history.getByRole("button")).toHaveText(["creatina", "7896523200576", "vitamina C"]);
+  if (captureRoot) { await mkdir(captureRoot, { recursive: true }); await page.screenshot({ path: join(captureRoot, `search-history-${width}.png`) }); }
+  await input.fill("texto não enviado");
+  await expect(history.getByRole("button")).toHaveCount(3);
+  const before = requests.length;
+  await history.getByRole("button", { name: "vitamina C", exact: true }).click();
+  assert.equal((await page.evaluate<string[]>("window.navigations")).at(-1), "/busca?q=vitamina+C");
+  assert.ok(requests.length <= before + 1, "histórico não dispara lote de buscas");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+ });
+});
+
+for (const width of [390, 1280]) test(`descoberta de vitaminas mantém consulta separada em ${width}px`, async () => {
+  await fixture(width, async page => {
+    await page.getByRole("combobox", { name: "Buscar produtos" }).fill("vitamina");
+    const discovery = page.getByRole("group", { name: "Explore outras vitaminas" });
+    await expect(discovery).toBeVisible();
+    await expect(discovery).toContainText("sem equivalência de composição ou indicação");
+    const identity = discovery.getByRole("option", { name: /Vitamina sintética B12/ });
+    await expect(identity).toHaveAttribute("href", "/catalogo/item/7891800002829");
+    await expect(identity).toContainText("Preço e disponibilidade sob consulta");
+    await expect(identity).not.toContainText("R$");
+    await expect(page.getByRole("link", { name: "Ver categoria Vitaminas" })).toHaveAttribute("href", "/catalogo?grupo=vitamins&assunto=vitamins");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    if (captureRoot) { await mkdir(captureRoot, { recursive: true }); await page.screenshot({ path: join(captureRoot, `search-vitamins-${width}.png`) }); }
   });
 });

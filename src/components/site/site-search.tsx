@@ -4,12 +4,14 @@ import {
   type FocusEvent,
   type FormEvent,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   Suspense,
 } from "react";
+import { recentSearches, rememberSearch } from "@/features/products/search-history";
 import { flushSync } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Loader2, Search, X } from "lucide-react";
@@ -21,6 +23,7 @@ type SearchResponse = {
     products: PublicCatalogSearchItem[];
     relatedProducts: PublicProductSearchItem[];
     correctedQuery?: string | null;
+    discoveryProducts?: PublicCatalogSearchItem[];
   };
   error?: string;
 };
@@ -29,13 +32,14 @@ const emptyResults = {
   products: [] as PublicCatalogSearchItem[],
   relatedProducts: [] as PublicProductSearchItem[],
   correctedQuery: null as string | null,
+  discoveryProducts: [] as PublicCatalogSearchItem[],
 };
 
-function SearchRouteSync({ onQueryChange }: { onQueryChange: (query: string) => void }) {
+function SearchRouteSync({ onQueryChange, onSearch }: { onQueryChange: (query: string) => void; onSearch: (query: string) => void }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const routeQuery = searchParams.get("q")?.trim().slice(0, 80) ?? "";
-  useEffect(() => { onQueryChange(routeQuery); }, [pathname, routeQuery, onQueryChange]);
+  useEffect(() => { onQueryChange(routeQuery); if (pathname === "/busca" && routeQuery) onSearch(routeQuery); }, [pathname, routeQuery, onQueryChange, onSearch]);
   return null;
 }
 
@@ -46,6 +50,11 @@ export function SiteSearch() {
   const mobileTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
+  const [history, setHistory] = useState<string[]>([]);
+  const recordSearch = useCallback((value: string) => {
+    try { setHistory(rememberSearch(window.sessionStorage, value)); } catch { /* Session storage is optional. */ }
+  }, []);
+  useEffect(() => { try { setHistory(recentSearches(window.sessionStorage)); } catch { /* Session storage is optional. */ } }, []);
   const [responseResults, setResults] = useState(emptyResults);
   const [completedQuery, setCompletedQuery] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -57,7 +66,7 @@ export function SiteSearch() {
   const results = completedQuery === trimmedQuery ? responseResults : emptyResults;
   const isLoading = requestLoading || (trimmedQuery.length >= 2 && completedQuery !== trimmedQuery);
   const items = useMemo(
-    () => [...results.products, ...results.relatedProducts],
+    () => [...results.products, ...results.relatedProducts, ...results.discoveryProducts],
     [results],
   );
 
@@ -90,7 +99,7 @@ export function SiteSearch() {
           throw new Error(payload.error || "Nao foi possivel buscar agora.");
         }
 
-        setResults({ ...payload.data, correctedQuery: payload.data.correctedQuery ?? null });
+        setResults({ ...payload.data, discoveryProducts: payload.data.discoveryProducts ?? [], correctedQuery: payload.data.correctedQuery ?? null });
         setCompletedQuery(trimmedQuery);
         setActiveId(
           (currentId) =>
@@ -172,8 +181,18 @@ export function SiteSearch() {
       return;
     }
 
+    recordSearch(trimmedQuery);
     closeSearch();
     router.push(productSearchHref(trimmedQuery));
+  }
+
+  function chooseResult() { recordSearch(trimmedQuery); closeSearch(); }
+
+  function recallSearch(value: string) {
+    setQuery(value);
+    recordSearch(value);
+    closeSearch();
+    router.push(productSearchHref(value));
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -230,7 +249,7 @@ export function SiteSearch() {
 
   return (
     <>
-      <Suspense fallback={null}><SearchRouteSync onQueryChange={setQuery} /></Suspense>
+      <Suspense fallback={null}><SearchRouteSync onQueryChange={setQuery} onSearch={recordSearch} /></Suspense>
       <form
         action="/busca"
         data-header-search
@@ -254,6 +273,7 @@ export function SiteSearch() {
           className="h-full min-w-0 flex-1 appearance-none bg-transparent font-body text-[0.95rem] font-medium text-ink outline-none placeholder:text-[#6e7e95] [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           maxLength={80}
           name="q"
+          onClick={() => setIsDesktopOpen(true)}
           onChange={(event) => {
             setQuery(event.target.value);
             setIsDesktopOpen(true);
@@ -291,11 +311,14 @@ export function SiteSearch() {
               id="desktop-product-search-results"
               isLoading={isLoading}
               onActiveChange={setActiveId}
-              onChoose={closeSearch}
+              onChoose={chooseResult}
               optionIdPrefix="desktop-site-search-option"
               products={results.products}
               query={query}
               relatedProducts={results.relatedProducts}
+              discoveryProducts={results.discoveryProducts}
+              recentSearches={history}
+              onRecallSearch={recallSearch}
             />
           </div>
         ) : null}
@@ -356,11 +379,14 @@ export function SiteSearch() {
                 id="mobile-product-search-results"
                 isLoading={isLoading}
                 onActiveChange={setActiveId}
-                onChoose={closeSearch}
+                onChoose={chooseResult}
                 optionIdPrefix="mobile-site-search-option"
                 products={results.products}
                 query={query}
                 relatedProducts={results.relatedProducts}
+              discoveryProducts={results.discoveryProducts}
+              recentSearches={history}
+              onRecallSearch={recallSearch}
               />
             </div>
           </div>

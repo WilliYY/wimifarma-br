@@ -31,5 +31,6 @@ export async function GET(request: Request) {
   return NextResponse.json({ data: {
     products: result.products.map(serializeProduct), relatedProducts: result.relatedProducts.map(serializeProduct),
     correctedQuery: result.correctedQuery,
+    discoveryProducts: result.discoveryProducts.map(serializeProduct),
   } }, { headers: { "Cache-Control": "public, max-age=30, stale-while-revalidate=120" } });
 }

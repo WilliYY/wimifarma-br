@@ -1,5 +1,17 @@
 # 139 — Busca, disponibilidade e apresentação dos produtos
 
+## Histórico e descoberta no cabeçalho — 01/12/2026
+
+O cabeçalho mostra as três últimas buscas confirmadas ao abrir ou reabrir o campo, inclusive quando há texto preenchido. O histórico considera envio, abertura de um resultado ou navegação para a página de busca; digitar e apagar não cria uma busca. Repetições retornam ao início. Os termos ficam apenas no `sessionStorage` da aba, sem envio a um serviço de histórico, e a busca continua funcionando quando o armazenamento está bloqueado. A seleção de uma busca recente abre seus resultados.
+
+O autocomplete pode mostrar apresentações que correspondem à busca e ficaram fora dos seis resultados iniciais. A seleção preserva a mesma composição completa, concentração e formulação do primeiro resultado; não amplia equivalência clínica. A página completa conserva sua paginação e a recomendação existente. Associações, outras doses e formulações incompatíveis não entram como correlatos por compartilhar um ingrediente.
+
+Quando a busca tem um único resultado reconhecido pela seção editorial Vitaminas, aparece um bloco separado **Explore outras vitaminas**, com até quatro produtos ativos ou fichas públicas de consulta. Esse bloco reutiliza os critérios da seção, exclui o resultado atual e não indica equivalência de composição ou indicação. Consultas mantêm preço e disponibilidade sob consulta, sem dados comerciais fictícios. Um link permite abrir a seção Vitaminas. A contagem e a paginação da busca literal não incluem essas opções.
+
+Não há alteração de classificação sanitária, status, estoque, preço, frete ou visibilidade persistida. Mantêm-se debounce, cancelamento de respostas antigas, EAN literal e as proteções existentes do catálogo público. A validação desta rodada deve ser registrada na entrega; os resultados históricos de produção abaixo não comprovam a implantação deste ajuste.
+
+Validação local desta rodada: 63 testes de busca/histórico/página passaram. O cabeçalho passou nos nove cenários responsivos anteriores e em cinco cenários novos de histórico e descoberta, em 320, 390 e 1.280 px, sem erros JavaScript ou transbordamento horizontal na fixture isolada. A primeira expectativa do teste de histórico usava `%20`; foi corrigida para a codificação `+` já produzida pelo helper de URL. Os primeiros testes de catálogo foram bloqueados pelo cliente Prisma ausente; passaram após geração local. Lint e tipos ainda dependem da restauração das dependências Next.js completas no worktree; não constituem validações aprovadas nesta etapa. Não foi medido desempenho de rede ou servidor de produção.
+
 ## Problemas e comportamento esperado
 
 - A busca por `Wimifarma` encontrava losartanas porque o texto institucional de entrega, presente na descrição e no índice, contém o nome da loja. Consultas pela loja e seus prefixos agora exigem correspondência na identidade estruturada do produto; não usam apenas esse texto institucional. Não houve alteração ou reindexação de produtos.

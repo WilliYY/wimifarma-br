@@ -13,6 +13,44 @@ function commercial(item: SearchCatalogProduct) {
   return item;
 }
 
+test("preview truncado inclui outras apresentações da mesma losartana sem equivalência clínica ampliada", async () => {
+  const rows = Array.from({ length: 8 }, (_, index) => product(`preview-${index}`, {
+    name: `Losartana potássica 50 mg ${30 + index * 10} comprimidos revestidos`,
+    activeIngredients: ["losartana potássica"], category: "Medicamentos", searchTerms: [],
+  }));
+  let raw = 0;
+  const service = await fixture({
+    $queryRaw: async () => ++raw === 1 ? rows.map(row => ({ id: row.id })) : [],
+    product: { findMany: async ({ where }: { where: { id?: { in: string[] } } }) => rows.filter(row => !where.id || where.id.in.includes(row.id)) },
+  });
+  const result = await service.getSearchCatalog("losartana", { pageSize: 6, relatedLimit: 4 });
+  assert.deepEqual(Array.from(result.products, item => item.id), rows.slice(0, 6).map(row => row.id));
+  assert.deepEqual(Array.from(result.relatedProducts, item => item.id).sort(), rows.slice(6).map(row => row.id).sort());
+  assert.equal(new Set([...result.products, ...result.relatedProducts].map(item => item.id)).size, 8);
+});
+
+test("vitamina única oferece outros produtos públicos da seção sem cosméticos ou medicamentos", async () => {
+  const vitamin = (id: string, name: string) => product(id, { name, category: "Vitaminas", activeIngredients: [], searchTerms: [], requiresPrescription: false, prescriptionType: "UNREVIEWED", catalogClassification: { kind: "SUPPLEMENT" } });
+  const source = vitamin("equaliv", "Equaliv Vitamina C 500 mg 30 cápsulas");
+  const other = vitamin("centrum", "Centrum Essencial 30 comprimidos");
+  const cosmetic = vitamin("serum", "Sérum facial Vitamina C 30 mL");
+  const rx = { ...vitamin("rx", "Vitamina D 50.000 UI"), requiresPrescription: true, prescriptionType: "ORDINARY" };
+  const identity: PublicCatalogIdentity = { kind: "CONSULTATION", id: "catalog:07891800002829", gtinCanonical: "07891800002829", ean: "7891800002829", name: "Vitamina B12 30 comprimidos", categoryName: "Vitaminas", categorySlug: "vitaminas", href: "/catalogo/item/7891800002829" };
+  const rows = [source, other, cosmetic, rx];
+  const service = await fixture({
+    $queryRaw: async () => [{ id: source.id }],
+    product: { findMany: async ({ where }: { where: { status: string; id?: { in: string[] } } }) => {
+      assert.equal(where.status, "ACTIVE");
+      return rows.filter(row => !where.id || where.id.in.includes(row.id));
+    } },
+  }, [identity]);
+  const result = await service.getSearchCatalog("Equaliv", { relatedLimit: 4 });
+  assert.deepEqual(Array.from(result.products, item => item.id), [source.id]);
+  assert.deepEqual(Array.from(result.discoveryProducts, item => item.id), [other.id, identity.id]);
+  assert.equal("price" in result.discoveryProducts[1], false);
+  assert.equal(result.count, 1, "descoberta da categoria não altera contagem da busca literal");
+});
+
 function hasDosePattern(sql: Prisma.Sql, name: string) {
   return sql.values.some(value => typeof value === "string" && value.includes("(?!\\s*/)") && new RegExp(value, "i").test(name));
 }

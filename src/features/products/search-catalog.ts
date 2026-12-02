@@ -1,3 +1,4 @@
+import { catalogSections, matchesCatalogSection } from "./catalog-navigation";
 import { Prisma } from "@/generated/prisma/client";
 import { getPrisma } from "@/lib/prisma";
 import { getPublicCatalogIdentities } from "@/features/catalog-identities/public-query";
@@ -102,7 +103,7 @@ async function getCommercialSearchCatalog(query: string, { relatedLimit = 8 } = 
   const cleanQuery = query.trim();
   const plan = productSearchPlan(cleanQuery);
   if (cleanQuery.length < 2 || cleanQuery.length > 80 || plan.blocked || (!plan.patterns.length && !plan.dosePatterns.length && !plan.topics.length)) {
-    return { products: [], relatedProducts: [], count: 0, correctedQuery: null as string | null };
+    return { products: [], relatedProducts: [], discoveryProducts: [], count: 0, correctedQuery: null as string | null };
   }
   const prisma = getPrisma();
   const findMatches = (value: string) => prisma.$queryRaw<{ id: string; total: number }[]>(Prisma.sql`
@@ -148,7 +149,7 @@ export async function getSearchCatalog(query: string, { page = 1, pageSize = SEA
   const cleanQuery = query.trim();
   const plan = productSearchPlan(cleanQuery);
   if (cleanQuery.length < 2 || cleanQuery.length > 80 || plan.blocked || (!plan.patterns.length && !plan.dosePatterns.length && !plan.topics.length)) {
-    return { products: [], relatedProducts: [], count: 0, correctedQuery: null as string | null };
+    return { products: [], relatedProducts: [], discoveryProducts: [], count: 0, correctedQuery: null as string | null };
   }
   const [identities, initial] = await Promise.all([getPublicCatalogIdentities(), getCommercialSearchCatalog(cleanQuery, { relatedLimit })]);
   let commercial = initial;
@@ -178,7 +179,40 @@ export async function getSearchCatalog(query: string, { page = 1, pageSize = SEA
     if (isConsultationIdentity(item)) return [item];
     const row = byId.get(item.id); return row ? [row] : [];
   });
-  return { ...result, products, relatedProducts: commercial.relatedProducts, correctedQuery };
+  // Direct matches beyond the visible page can still be useful presentations.
+  // Keep the existing exact composition/strength/formulation ranking contract.
+  const source = commercial.products[0];
+  const visibleSet = new Set(products.map(item => item.id));
+  const matchingRelated = source && page === 1 && pageSize < SEARCH_PAGE_SIZE && relatedLimit > 0 && !plan.topics.length
+    ? rankRelatedProducts(source, commercial.products).filter(item => !visibleSet.has(item.id)).slice(0, relatedLimit)
+    : [];
+  const matchingRelatedRows = matchingRelated.length ? await getPrisma().product.findMany({
+    where: { status: "ACTIVE", id: { in: matchingRelated.map(item => item.id) } }, select: searchSelect,
+  }) : [];
+  const matchingById = new Map(matchingRelatedRows.map(row => [row.id, toSaleProduct(row, commercial.now)]));
+  const relatedById = new Map([...matchingRelated.flatMap(item => matchingById.has(item.id) ? [matchingById.get(item.id)!] : []), ...commercial.relatedProducts]
+    .filter(item => !visibleSet.has(item.id)).map(item => [item.id, item]));
+  const relatedProducts = [...relatedById.values()].slice(0, Math.max(0, relatedLimit));
+  const vitaminSection = catalogSections.find(section => section.id === "vitamins")!;
+  const single = products.length === 1 && result.count === 1 ? products[0] : null;
+  const vitaminSource = single && (isConsultationIdentity(single) ? consultationSearchRecord(single) : single);
+  let discoveryProducts: typeof products = [];
+  if (vitaminSource && relatedLimit > 0 && matchesCatalogSection(vitaminSource, vitaminSection)) {
+    const candidates = await getPrisma().product.findMany({
+      where: { status: "ACTIVE", OR: ["vitam", "centrum"].map(name => ({ name: { contains: name, mode: "insensitive" as const } })) },
+      select: catalogCandidateSelect,
+    });
+    const options = paginateConsultationCatalog(
+      candidates.map(row => projectCatalogCandidate(row, commercial.now ?? Date.now())).filter(item => matchesCatalogSection(item, vitaminSection)),
+      identities.filter(item => matchesCatalogSection(consultationSearchRecord(item), vitaminSection)),
+      { pageSize: 24 },
+    ).products.filter(item => !visibleSet.has(item.id) && !relatedById.has(item.id)).slice(0, Math.min(4, relatedLimit));
+    const saleIds = options.filter(item => !isConsultationIdentity(item)).map(item => item.id);
+    const saleRows = saleIds.length ? await getPrisma().product.findMany({ where: { status: "ACTIVE", id: { in: saleIds } }, select: searchSelect }) : [];
+    const sales = new Map(saleRows.map(row => [row.id, toSaleProduct(row, commercial.now)]));
+    discoveryProducts = options.flatMap<PublicCatalogIdentity | (typeof hydrated)[number]>(item => isConsultationIdentity(item) ? [item] : sales.has(item.id) ? [sales.get(item.id)!] : []);
+  }
+  return { ...result, products, relatedProducts, discoveryProducts, correctedQuery };
 }
 
 export type SearchCatalogProduct = Awaited<ReturnType<typeof getSearchCatalog>>["products"][number];

@@ -23,6 +23,9 @@ type ProductSearchResultsProps = {
   products: PublicCatalogSearchItem[];
   query: string;
   relatedProducts: PublicProductSearchItem[];
+  discoveryProducts?: PublicCatalogSearchItem[];
+  recentSearches?: string[];
+  onRecallSearch?: (query: string) => void;
 };
 
 function ResultItem({
@@ -147,6 +150,9 @@ export function ProductSearchResults({
   products,
   query,
   relatedProducts,
+  discoveryProducts = [],
+  recentSearches = [],
+  onRecallSearch,
 }: ProductSearchResultsProps) {
   const trimmedQuery = query.trim();
   const topicSearch = productSearchPlan(correctedQuery ?? trimmedQuery).topics.length > 0;
@@ -160,6 +166,10 @@ export function ProductSearchResults({
           Resultados aproximados para “{correctedQuery}”.
         </p>
       ) : null}
+      {recentSearches.length > 0 && onRecallSearch ? <nav aria-label="Últimas buscas" className="border-b border-line px-2 pb-2">
+        <p className="py-1 text-xs font-bold text-muted">Últimas buscas</p>
+        <div className="flex flex-wrap gap-1">{recentSearches.map(value => <button className="min-h-11 max-w-full truncate rounded-full bg-surface-subtle px-3 text-sm font-semibold text-ink hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" key={value} onClick={() => onRecallSearch(value)} type="button">{value}</button>)}</div>
+      </nav> : null}
       <div id={id} role="listbox">
       {trimmedQuery.length < 2 ? (
         <div className="flex min-h-14 items-center gap-3 rounded-xl border border-brand/10 bg-gradient-to-br from-brand-soft/80 via-white to-white px-3 py-2 sm:gap-3.5 sm:px-4">
@@ -235,7 +245,13 @@ export function ProductSearchResults({
           </p>}
         </div>
       )}
+      {discoveryProducts.length > 0 && !isLoading && !error ? <div aria-label="Explore outras vitaminas" className="mt-2 border-t border-line pt-2" role="group">
+        <p className="px-2 py-1 text-xs font-bold text-brand">Explore outras vitaminas</p>
+        <p className="px-2 pb-2 text-xs text-muted">Outros produtos da categoria, sem equivalência de composição ou indicação.</p>
+        {discoveryProducts.map(item => <ResultItem activeId={activeId} item={item} kind="product" key={item.id} onActiveChange={onActiveChange} onChoose={onChoose} optionIdPrefix={optionIdPrefix} topicSearch={false} />)}
+      </div> : null}
       </div>
+      {trimmedQuery.length >= 2 && discoveryProducts.length > 0 ? <Link className="flex min-h-11 items-center px-3 text-sm font-bold text-brand" href="/catalogo?grupo=vitamins&assunto=vitamins" onClick={onChoose}>Ver categoria Vitaminas</Link> : null}
       {trimmedQuery.length >= 2 ? (
         <Link className="mt-2 flex min-h-11 items-center justify-between gap-3 rounded-xl bg-brand-soft px-3 py-3 text-sm font-bold text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" href={productSearchHref(trimmedQuery)} onClick={onChoose}>
           Ver todos os resultados <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0" />
