@@ -1,6 +1,6 @@
 # Ofertas: seleção semanal disponível
 
-A rota `/ofertas` reúne até 200 produtos elegíveis. Promoções reais têm prioridade. Quando houver menos de 200 promoções, a seleção completa a meta com produtos disponíveis no preço atual. Esses cartões recebem o texto **Seleção da semana · preço atual**; o desconto e a comparação de preço continuam sendo calculados pelas regras existentes do cartão. Nenhum preço é gravado ou ajustado pela seleção.
+A rota `/ofertas` reúne até 200 produtos elegíveis. Promoções reais têm prioridade. Quando houver menos de 200 promoções, a seleção completa a meta com produtos disponíveis no preço atual. Esses cartões recebem o texto **Preço atual**. O desconto e a comparação de preço continuam sendo calculados pelas regras existentes do cartão.
 
 A semana começa na segunda-feira às 00h em `America/Sao_Paulo`. A ordem e a escolha são determinísticas durante a semana, independentemente da ordem do banco. A rotação ocorre entre produtos elegíveis e mantém promoções antes dos complementos. Mudanças reais de estoque, validade e preço podem retirar itens durante a semana. Se houver menos de 200 elegíveis, a página mostra a quantidade real e nunca completa com indisponíveis.
 
