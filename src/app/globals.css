@@ -316,12 +316,10 @@ textarea {
 
 .account-miauby-scene {
   grid-area: scene;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: .375rem;
+  align-self: end;
   min-width: 0;
   mix-blend-mode: multiply;
+  pointer-events: none;
 }
 
 .account-miauby-track {
@@ -344,8 +342,7 @@ textarea {
   justify-items: center;
   align-content: end;
   gap: 2px;
-  width: fit-content;
-  max-width: min(100%, 12rem);
+  width: min(100%, 12rem);
   min-height: 5.75rem;
 }
 
@@ -404,26 +401,6 @@ textarea {
   filter: brightness(.84) contrast(1.9);
 }
 
-.account-miauby-pause {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--muted);
-}
-
-.account-miauby-pause:is(:hover, :focus-visible) {
-  background: var(--brand-soft);
-  color: var(--brand-strong);
-}
-
-.account-miauby-pause:focus-visible {
-  outline: 2px solid var(--brand);
-}
-
 @media (min-width: 56rem) {
   .account-welcome {
     grid-template: "identity scene shop" auto / fit-content(32%) minmax(0, 1fr) auto;
@@ -445,17 +422,6 @@ textarea {
 @media (prefers-reduced-motion: no-preference) {
   .account-miauby-walker { animation: account-miauby-stroll 18s linear infinite; }
   .account-miauby-art { animation: account-miauby-turn 18s steps(1, end) infinite; }
-  .account-miauby-scene[data-paused="true"] :is(.account-miauby-walker, .account-miauby-art) {
-    animation-play-state: paused;
-  }
-}
-
-.account-miauby-scene[data-paused="true"] img {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  filter: none;
 }
 
 .account-welcome-avatar {
@@ -467,7 +433,6 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .account-miauby-pause { display: none; }
   .account-miauby-walker { margin-inline: auto; }
   .account-miauby-art img {
     inset: 0;

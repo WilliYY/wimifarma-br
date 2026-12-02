@@ -17,10 +17,8 @@ import {
   LockKeyhole,
   Mail,
   MapPin,
-  Pause,
   PawPrint,
   Phone,
-  Play,
   Save,
   ShieldCheck,
   UserRound,
@@ -89,36 +87,34 @@ const tabs = [
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
-const miaubyGreetings: Record<TabId, string> = {
-  inicio: "Que bom ter você aqui!",
-  pedidos: "Suas compras estão logo abaixo.",
-  beneficios: "Seus benefícios estão à mão!",
-  avisos: "Veja as novidades que você acompanha.",
-  perfil: "Atualize seus dados por aqui.",
-  seguranca: "Confira suas opções de acesso.",
+const miaubyGreetings: Record<TabId, readonly [string, string, string]> = {
+  inicio: ["Que bom ter você aqui!", "Miau! Como vai seu dia?", "Um carinho do Miauby!"],
+  pedidos: ["Suas compras estão logo abaixo.", "Miau! Vamos ver seus pedidos?", "Suas compras, sempre por perto."],
+  beneficios: ["Seus benefícios estão à mão!", "Olha o que você já juntou!", "Seu saldo está logo abaixo."],
+  avisos: ["Seus avisos estão aqui!", "Miau! Vamos ver as novidades?", "Confira os itens que acompanha."],
+  perfil: ["Atualize seus dados por aqui.", "Miau! Esse espaço é seu.", "Seus dados ficam logo abaixo."],
+  seguranca: ["Confira suas opções de acesso.", "Cuide da sua conta, miau!", "Veja as opções de segurança."],
 };
 
-function AccountMiauby({ greeting }: { greeting: string }) {
-  const [paused, setPaused] = useState(false);
-  const MotionIcon = paused ? Play : Pause;
+function AccountMiauby({ greetings }: { greetings: (typeof miaubyGreetings)[TabId] }) {
+  const [phraseIndex, setPhraseIndex] = useState(0);
 
   return (
-    <div className="account-miauby-scene" data-paused={paused}>
+    <div className="account-miauby-scene">
       <div className="account-miauby-track">
-        <div className="account-miauby-walker">
+        <div className="account-miauby-walker" onAnimationIteration={(event) => {
+          if (event.target === event.currentTarget) setPhraseIndex(index => (index + 1) % greetings.length);
+        }}>
           <p className="account-miauby-bubble">
             <PawPrint aria-hidden="true" size={14} />
-            <span><span className="sr-only">Miauby: </span>{greeting}</span>
+            <span><span className="sr-only">Miauby: </span>{greetings[phraseIndex]}</span>
           </p>
           <picture className="account-miauby-art">
-            <source media={paused ? "all" : "(prefers-reduced-motion: reduce)"} srcSet="/brand/miauby-avatar.webp" />
+            <source media="(prefers-reduced-motion: reduce)" srcSet="/brand/miauby-avatar.webp" />
             <img alt="" decoding="async" draggable={false} height={500} src="/media/header/gato-correndo.gif" width={500} />
           </picture>
         </div>
       </div>
-      <button aria-label="Pausar animação do Miauby" aria-pressed={paused} className="account-miauby-pause" onClick={() => setPaused(!paused)} title={paused ? "Continuar passeio" : "Pausar passeio"} type="button">
-        <MotionIcon aria-hidden="true" size={13} />
-      </button>
     </div>
   );
 }
@@ -406,7 +402,7 @@ export function CustomerAccountPanel({
               )}
             </div>
           </div>
-          <AccountMiauby greeting={miaubyGreetings[activeTab]} />
+          <AccountMiauby key={activeTab} greetings={miaubyGreetings[activeTab]} />
           <Link aria-label="Continuar comprando" className="account-welcome-shop inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-brand px-3 text-sm font-bold text-white hover:bg-brand-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:px-4" href="/catalogo">
             <ShoppingBag aria-hidden="true" className="h-4 w-4 shrink-0" /><span className="hidden sm:inline">Continuar comprando</span><span className="sm:hidden">Catálogo</span><ArrowRight aria-hidden="true" className="hidden h-4 w-4 shrink-0 sm:block" />
           </Link>
