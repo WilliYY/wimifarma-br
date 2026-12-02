@@ -3,8 +3,8 @@ import { readClassification } from "./catalog-operations";
 import { resolveCmedReference, type CmedReference } from "./cmed-reference";
 import { normalizeGtin } from "./gtin";
 
-const OFFICIAL_SOURCE = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file";
-const OFFICIAL_SHA256 = "5febea16f9d08f2dbdcf15e954a05b762a7650e834d050c4d57b2dcb4b448fa3";
+const OFFICIAL_SOURCE = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc_20261109_111901662.xlsx/@@download/file";
+const OFFICIAL_SHA256 = "de540611c5806d7a54f26c2b553b774d2b72ded5ad17491c3aeaaa3de1b45fb9";
 const referenceSchema = z.object({
   version: z.literal(1), eanNormalized: z.string(), product: z.string(), presentation: z.string(), laboratory: z.string(),
   registration: z.string(), sourceUrl: z.string(), sourceSha256: z.string(), publishedOn: z.string(), observedAt: z.string(),
@@ -62,7 +62,7 @@ export async function executeCmedImport(tx: CmedImportTransaction, input: Manife
     const ean = normalizeGtin(current.eanNormalized ?? current.ean);
     if (!ean || ean !== reference.eanNormalized || (current.ean !== null && normalizeGtin(current.ean) !== ean) ||
       !resolveCmedReference(reference, ean, now) || reference.sourceUrl !== OFFICIAL_SOURCE || reference.sourceSha256 !== OFFICIAL_SHA256 ||
-      reference.publishedOn !== "2026-10-09") throw new Error("Invalid CMED reference, GTIN or official source edition.");
+      reference.publishedOn !== "2026-11-09") throw new Error("Invalid CMED reference, GTIN or official source edition.");
     const previous = current.cmedReference;
     if (previous !== null && typeof previous === "object" && !Array.isArray(previous)) {
       const stored = previous as Record<string, unknown>;

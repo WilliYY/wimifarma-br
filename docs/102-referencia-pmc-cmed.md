@@ -10,9 +10,10 @@ A comparação usa a menor coluna PMC regular positiva disponível na edição. 
 
 ## Fonte e preparação
 
-- [Lista oficial Anvisa/CMED](https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/precos), edição publicada em 09/10/2026, 17h30.
-- [XLSX utilizado](https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file), SHA-256 `5febea16f9d08f2dbdcf15e954a05b762a7650e834d050c4d57b2dcb4b448fa3`.
-- `scripts/prepare-cmed-reference.py`: biblioteca padrão Python, valida hash/edição, interpreta a planilha de apresentações e cruza EAN 1/2/3 com checksum e identidade exata. Registros globalmente ambíguos e identidades divergentes são excluídos. Nenhuma busca aproximada por nome atribui PMC.
+- [Lista oficial Anvisa/CMED](https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/precos), edição de 09/11/2026.
+- [XLSX validado](https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc_20261109_111901662.xlsx/@@download/file), SHA-256 de540611c5806d7a54f26c2b553b774d2b72ded5ad17491c3aeaaa3de1b45fb9.
+- A edição anterior de 09/10/2026 permanece identificável em referências e auditorias já gravadas. Novas importações exigem a edição de novembro. O prazo de 45 dias da exibição continua contando da publicação original.
+- O script prepare-cmed-reference.py valida hash e edição, interpreta a planilha de apresentações e cruza EAN 1/2/3 com checksum e identidade exata. Exclui registros ambíguos e identidades divergentes.
 - O snapshot contém apenas dados do catálogo. Não incluir clientes, credenciais ou pedidos. Salvar fontes, manifestos e evidências fora do Git, no diretório ignorado `outputs` ou na área operacional privada.
 
 ```powershell

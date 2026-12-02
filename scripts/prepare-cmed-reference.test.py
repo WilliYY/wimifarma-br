@@ -11,7 +11,7 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 EAN = "7896004724577"
-OBSERVED_AT = "2026-10-23T22:40:54.815176+00:00"
+OBSERVED_AT = "2026-11-10T22:40:54.815176+00:00"
 HEADERS = {"C": "LABORATÓRIO", "E": "REGISTRO", "F": "EAN 1", "G": "EAN 2", "H": "EAN 3", "I": "PRODUTO", "J": "APRESENTAÇÃO", "N": "PF 0%", "AN": "PMC Sem Impostos", "AO": "PMC 0 %", "AP": "PMC 12 %\u00a0 ALC"}
 
 
@@ -68,7 +68,15 @@ class PrepareCmedTests(unittest.TestCase):
             MODULE.utc_iso("2026-02-30T01:12:55Z")
         result = prepare()
         self.assertEqual(result["manifests"][0]["products"][0]["expectedUpdatedAt"], "2026-10-19T01:12:55.574Z")
-        self.assertEqual(result["manifests"][0]["products"][0]["cmedReference"]["observedAt"], "2026-10-23T22:40:54.815Z")
+        self.assertEqual(result["manifests"][0]["products"][0]["cmedReference"]["observedAt"], "2026-11-10T22:40:54.815Z")
+
+    def test_reference_is_pinned_to_november_edition(self):
+        reference = prepare()["manifests"][0]["products"][0]["cmedReference"]
+        self.assertEqual(reference["publishedOn"], "2026-11-09")
+        self.assertEqual(reference["sourceSha256"], "de540611c5806d7a54f26c2b553b774d2b72ded5ad17491c3aeaaa3de1b45fb9")
+        self.assertEqual(reference["sourceUrl"], "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc_20261109_111901662.xlsx/@@download/file")
+        with self.assertRaisesRegex(ValueError, "Observation predates pinned CMED edition"):
+            prepare(observedAt="2026-11-08T23:59:59Z")
 
     def test_nonmedicine_popular_and_invalid_gtin_are_excluded(self):
         cases = [(product(catalogClassification={"kind": "HYGIENE", "otc": True}), "not_medicine"), (product(catalogClassification=None), "not_medicine"), (product(isPopularPharmacy=True), "popular_pharmacy"), (product(ean="7896004724578"), "invalid_product_gtin"), (product(eanNormalized="17896004724574"), "conflicting_product_gtin")]

@@ -14,9 +14,9 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 
-SOURCE_SHA256 = "5febea16f9d08f2dbdcf15e954a05b762a7650e834d050c4d57b2dcb4b448fa3"
-SOURCE_URL = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file"
-PUBLISHED_ON = "2026-10-09"
+SOURCE_SHA256 = "de540611c5806d7a54f26c2b553b774d2b72ded5ad17491c3aeaaa3de1b45fb9"
+SOURCE_URL = "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc_20261109_111901662.xlsx/@@download/file"
+PUBLISHED_ON = "2026-11-09"
 MAX_CENTS = 100_000_000
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 PMC_LABEL = re.compile(r"^PMC\s+(?:Sem\s+Impostos|(?:\d|[1-9]\d)(?:[.,]\d{1,2})?\s*%(?:\s+ALC)?)$", re.I)

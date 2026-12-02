@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-02 — Edição de novembro da referência PMC
+
+O importador passa a aceitar o XLSX oficial da CMED de 09/11/2026 com hash fixado. A releitura confirmou a estrutura esperada e preservou as exclusões por ambiguidade de GTIN. A atualização da fonte não recalcula o preço de venda e não altera oferta, estoque ou checkout. O procedimento está em [Referência PMC CMED](102-referencia-pmc-cmed.md).
+
 ## 2026-12-02 — Indisponibilidade confirmada por fornecedor
 
 O ADMIN pode registrar falta de estoque para uma oferta existente após confirmar o EAN exato e indicar o motivo no painel. A operação altera apenas o saldo dessa oferta e grava a observação e a auditoria sob a mesma transação. Custo, base, datas, reservas e fontes alternativas ficam preservados. O fluxo é descrito em [Cotador, histórico de custo e preparo](107-cotador-precos-e-preparo.md).

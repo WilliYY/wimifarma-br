@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cmedImportManifestSchema, executeCmedImport, type CmedImportTarget, type CmedImportTransaction } from "./cmed-import";
 
-const now = Date.parse("2026-10-23T12:00:00.000Z");
+const now = Date.parse("2026-11-10T12:00:00.000Z");
 const reference = {
   version: 1 as const, eanNormalized: "07896004724577", product: "Medicamento sintético", presentation: "10 MG CT 30 COM",
   laboratory: "Laboratório sintético", registration: "1234567890123",
-  sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file",
-  sourceSha256: "5febea16f9d08f2dbdcf15e954a05b762a7650e834d050c4d57b2dcb4b448fa3",
-  publishedOn: "2026-10-09", observedAt: "2026-10-22T12:00:00.000Z", rates: [{ label: "PMC 20%", cents: 2500 }],
+  sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc_20261109_111901662.xlsx/@@download/file",
+  sourceSha256: "de540611c5806d7a54f26c2b553b774d2b72ded5ad17491c3aeaaa3de1b45fb9",
+  publishedOn: "2026-11-09", observedAt: "2026-11-09T12:00:00.000Z", rates: [{ label: "PMC 20%", cents: 2500 }],
 };
 const row = { productId: "synthetic", expectedUpdatedAt: "2026-10-22T10:00:00.000Z", expectedName: "Medicamento sintético 10 mg", expectedBrand: "Marca sintética", cmedReference: reference };
 function fixture(patch: Partial<CmedImportTarget> = {}, activeAdmin = true) {
@@ -56,7 +56,7 @@ test("CMED rejects changed target, EAN, identity, revision and ineligible produc
 
 test("CMED rejects inactive/non-ADMIN actors and newer stored references", async () => {
   await assert.rejects(executeCmedImport(fixture({}, false).tx, manifest(), "admin", true, now), /Active ADMIN/);
-  for (const cmedReference of [{ ...reference, publishedOn: "2026-10-16" }, { ...reference, observedAt: "2026-10-23T11:00:00.000Z" }]) {
+  for (const cmedReference of [{ ...reference, publishedOn: "2026-11-10" }, { ...reference, observedAt: "2026-11-10T11:00:00.000Z" }]) {
     const f = fixture({ cmedReference });
     await assert.rejects(executeCmedImport(f.tx, manifest(), "admin", true, now), /Newer CMED/);
     assert.deepEqual(f.updates, []);
@@ -72,11 +72,30 @@ test("CMED manifest rejects unknown changes, duplicate IDs and oversized batches
 
 test("CMED validates official source, hash, edition, dates and reference EAN", async () => {
   for (const patch of [{ sourceSha256: "b".repeat(64) }, { sourceUrl: "https://example.com/file.xlsx" },
-    { publishedOn: "2026-10-16" }, { observedAt: "2026-10-24T00:00:00.000Z" }, { eanNormalized: "07896004724578" }]) {
+    { publishedOn: "2026-11-10" }, { observedAt: "2026-11-11T00:00:00.000Z" }, { eanNormalized: "07896004724578" }]) {
     const f = fixture();
     await assert.rejects(executeCmedImport(f.tx, cmedImportManifestSchema.parse({ version: 1, products: [{ ...row, cmedReference: { ...reference, ...patch } }] }), "admin", true, now));
     assert.deepEqual(f.updates, []);
   }
+});
+
+test("CMED import rejects the October edition even while historically valid", async () => {
+  const f = fixture();
+  const oldReference = { ...reference,
+    sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file",
+    sourceSha256: "5febea16f9d08f2dbdcf15e954a05b762a7650e834d050c4d57b2dcb4b448fa3",
+    publishedOn: "2026-10-09", observedAt: "2026-10-22T12:00:00.000Z",
+  };
+  const input = cmedImportManifestSchema.parse({ version: 1, products: [{ ...row, cmedReference: oldReference }] });
+  await assert.rejects(executeCmedImport(f.tx, input, "admin", true, now), /official source edition/);
+  assert.deepEqual(f.updates, []); assert.deepEqual(f.audits, []);
+});
+
+test("CMED import accepts the new edition over a stored October reference", async () => {
+  const f = fixture({ cmedReference: { ...reference, publishedOn: "2026-10-09", observedAt: "2026-10-22T12:00:00.000Z" } });
+  await executeCmedImport(f.tx, manifest(), "admin", true, now);
+  assert.deepEqual(f.updates, [{ where: { id: row.productId }, data: { cmedReference: reference } }]);
+  assert.equal(f.audits.length, 1);
 });
 
 test("CMED locks products in ID order and validates the complete batch before writes", async () => {

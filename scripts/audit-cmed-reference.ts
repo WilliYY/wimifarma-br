@@ -6,8 +6,8 @@ import { cmedImportManifestSchema, executeCmedImport, type CmedImportTransaction
 import { lockProductCatalog } from "../src/features/products/mutations";
 
 const QA_URL = "postgresql://qa:synthetic-qa-only@wimifarma-br-cmed-qa:5432/cmed_qa";
-const scenarioTime = new Date("2026-10-22T10:00:00.000Z");
-const referenceNow = Date.parse("2026-10-23T12:00:00.000Z");
+const scenarioTime = new Date("2026-11-09T10:00:00.000Z");
+const referenceNow = Date.parse("2026-11-10T12:00:00.000Z");
 const adminId = "cmed-qa-admin";
 const staffId = "cmed-qa-staff";
 const productIds = ["cmed-qa-a", "cmed-qa-b"];
@@ -17,9 +17,9 @@ function reference(index: number) {
   return {
     version: 1 as const, eanNormalized: eans[index].padStart(14, "0"), product: `Medicamento sintético ${index}`,
     presentation: "10 MG CT 30 COM", laboratory: "Laboratório sintético QA", registration: "1234567890123",
-    sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file",
-    sourceSha256: "5febea16f9d08f2dbdcf15e954a05b762a7650e834d050c4d57b2dcb4b448fa3",
-    publishedOn: "2026-10-09", observedAt: "2026-10-22T12:00:00.000Z", rates: [{ label: "PMC 20%", cents: 2500 }],
+    sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc_20261109_111901662.xlsx/@@download/file",
+    sourceSha256: "de540611c5806d7a54f26c2b553b774d2b72ded5ad17491c3aeaaa3de1b45fb9",
+    publishedOn: "2026-11-09", observedAt: "2026-11-09T12:00:00.000Z", rates: [{ label: "PMC 20%", cents: 2500 }],
   };
 }
 
@@ -87,7 +87,7 @@ async function main() {
           id: `cmed-qa-offer-${index}`, productId: productIds[index], supplier: "ANB", externalCode: `synthetic-${index}`,
           eanNormalized: eans[index].padStart(14, "0"), unitCostCents: 1113, substitutionTaxCents: 37, retailCeilingCents: 2500,
           available: true, stockQuantity: 19, allocationQuantity: 13, reservedQuantity: 2, committedQuantity: 3,
-          revision: 7, observedAt: scenarioTime, validUntil: new Date("2026-10-24T12:00:00.000Z"),
+          revision: 7, observedAt: scenarioTime, validUntil: new Date("2026-11-11T12:00:00.000Z"),
           sourceUrl: "https://example.invalid/synthetic-cmed-qa", createdAt: scenarioTime, updatedAt: scenarioTime,
         } });
       }
@@ -150,7 +150,7 @@ async function main() {
     const beforeAuditFailure = await snapshot();
     // Fail the second audit after one product/audit pair succeeds within the same transaction.
     const failingManifest = await manifest();
-    for (const row of failingManifest.products) row.cmedReference.observedAt = "2026-10-23T11:00:00.000Z";
+    for (const row of failingManifest.products) row.cmedReference.observedAt = "2026-11-10T11:00:00.000Z";
     await assert.rejects(run(failingManifest, true, adminId, true), error =>
       typeof error === "object" && error !== null && "code" in error && error.code === "P2003");
     assert.deepEqual(await snapshot(), beforeAuditFailure);
