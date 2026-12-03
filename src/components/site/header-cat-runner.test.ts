@@ -159,14 +159,32 @@ test("gatinho decorativo não recebe foco e deixa o clique atravessar até a aç
 
 test("gatinho retorna no limite lateral da viewport sem transbordar", async () => {
   await fixture(390, false, async page => {
-    await expectRunning(page);
-    await seek(page, 0.999);
-    const figure = await page.locator(".header-cat-figure").boundingBox();
-    assert.ok(figure && figure.x + figure.width >= page.viewportSize()!.width - 80, "gato percorre a largura disponível antes de retornar");
-    const before = await page.locator(runner).getAttribute("data-direction");
-    await seek(page, 1);
-    await expect(page.locator(runner)).toHaveAttribute("data-direction", before === "right" ? "left" : "right");
-    await expectInsideLane(page);
+    for (let index = 0; index < 2; index++) {
+      await expectRunning(page);
+      const leg = await page.locator(runner).evaluateHandle(element => {
+        const animation = element.getAnimations()[0];
+        if (!animation) throw new Error("O gatinho precisa de uma animação ativa");
+        animation.pause();
+        animation.currentTime = Number(animation.effect!.getTiming().duration) * 0.999;
+        return animation;
+      });
+      try {
+        const before = await page.locator(runner).getAttribute("data-direction");
+        assert.ok(before === "right" || before === "left");
+        const track = await page.locator(".header-cat-track").boundingBox();
+        const balloon = await page.locator(bubble).boundingBox();
+        assert.ok(track && balloon);
+        const distanceToEdge = before === "right"
+          ? track.x + track.width - balloon.x - balloon.width
+          : balloon.x - track.x;
+        assert.ok(distanceToEdge >= -1 && distanceToEdge <= 2, `balão a ${distanceToEdge}px do limite na direção ${before}`);
+        await leg.evaluate(animation => animation.finish());
+        await expect(page.locator(runner)).toHaveAttribute("data-direction", before === "right" ? "left" : "right");
+        await expectInsideLane(page);
+      } finally {
+        await leg.dispose();
+      }
+    }
   });
 });
 
