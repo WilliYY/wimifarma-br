@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Prisma, SupplierCode } from "@/generated/prisma/client";
 import { PaymentError } from "@/features/payments/schema";
 import { normalizeGtin, resolveSupplierOffer } from "./commerce";
-import { isUnusualSupplierIncrease, readSupplierPricingBasis } from "./quote-policy";
+import { isUnusualSupplierIncrease, readApprovedCheapItemFloor, readSupplierPricingBasis } from "./quote-policy";
 import { SupplierCatalogOfferSchema, type SupplierCatalogOfferInput } from "./schema";
 
 export type SupplierQuoteInput = Omit<SupplierCatalogOfferInput, "replenishAllocation"> & { evidence?: "REGULAR" | "PROMOTION" };
@@ -166,7 +166,9 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   const next = resolveSupplierOffer(productWithCandidate, 1, now);
   const ownTerms = resolveSupplierOffer({ ...productWithCandidate, supplierOffers: [candidate] }, 1, now);
   const after = fields.available && next ? Math.max(before ?? 0, next.pricingBaseCents) : before;
-  const newBasis = after ? { ean, unitCostCents: after } : null;
+  const approvedFloor = readApprovedCheapItemFloor(product.supplierPricingBasis, ean);
+  const newBasis = after ? { ean, unitCostCents: after,
+    ...(approvedFloor !== null ? { cheapItemFloor: { version: 1, unitPriceCents: approvedFloor } } : {}) } : null;
   const unusualIncrease = (comparedCost !== null && isUnusualSupplierIncrease(comparedCost, fields.unitCostCents)) ||
     (before !== null && after !== null && isUnusualSupplierIncrease(before, after));
   const confirmedIncrease = options.manual === true && options.confirmIncrease === true && increaseReason !== undefined;

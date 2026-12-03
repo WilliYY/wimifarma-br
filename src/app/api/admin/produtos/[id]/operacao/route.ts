@@ -12,7 +12,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const guard = await requireAdminOnlyApi();
   if (guard.response) return guard.response;
   const parsed = quickProductUpdateSchema.safeParse(await readJsonBody(request));
-  if (!parsed.success) return NextResponse.json({ error: "Confira a classificação, os valores e o percentual (0 a 100%)." }, { status: 422, headers });
+  if (!parsed.success) return NextResponse.json({ error: "Confira classificação, valores, percentual e dados da conferência do piso, se informados." }, { status: 422, headers });
   const { id } = await params;
   try {
     const data = await getPrisma().$transaction(tx => updateCatalogOperations(tx, id, parsed.data, guard.session!.user.id), { timeout: 10000 });

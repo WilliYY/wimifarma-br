@@ -62,6 +62,23 @@ test("checkout real cria pedido pelo preço contínuo da vitrine e registra rese
   assert.deepEqual([f.offer.observedAt.getTime(), f.offer.validUntil.getTime()], dates);
 });
 
+test("checkout usa o piso aprovado da vitrine e mantém o custo de aquisição na reserva", async () => {
+  const f = await fixture();
+  f.offer.unitCostCents = 199;
+  Object.assign(f.product, {
+    supplierMarkupBps: 2000,
+    catalogClassification: { kind: "HYGIENE", medicineClass: "UNCLASSIFIED", ethical: false, otc: false },
+    supplierPricingBasis: { ean: f.offer.eanNormalized, unitCostCents: 199, cheapItemFloor: { version: 1, unitPriceCents: 299 } },
+  });
+  assert.equal(toSaleProduct(f.product).price, "2.99");
+  await assert.rejects(f.run(239));
+  assert.equal(f.reservations.length, 0);
+  await f.run(299);
+  assert.equal(f.saved()?.subtotalCents, 1196);
+  assert.equal(f.items()[0].unitPriceCents, 299);
+  assert.equal(f.reservations[0].unitCostCents, 199);
+});
+
 test("continuidade no checkout preserva bloqueios por indisponibilidade, preço divergente e medicamento controlado", async () => {
   const unavailable = await fixture();
   unavailable.offer.available = false;

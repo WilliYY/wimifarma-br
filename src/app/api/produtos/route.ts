@@ -120,7 +120,7 @@ export async function GET() {
     const { supplierOffers: _offers, ...safe } = product;
     void _offers;
     const best = product.inventorySource === "DISTRIBUTOR" ? resolveSupplierOffer({ ...product, supplierDemandAllowed: true }) : null;
-    return { ...serializeProduct(safe, admin), ...(best ? { price: (best.unitPriceCents / 100).toFixed(2) } : {}), supplierPricing: best ? { supplier: best.supplier, ...(admin ? { unitCostCents: best.unitCostCents, pricingBaseCents: best.pricingBaseCents } : {}), unitPriceCents: best.unitPriceCents, purchaseLimit: best.purchaseLimit, demandAllowed: true, validUntil: new Date(best.validUntil).toISOString() } : null };
+    return { ...serializeProduct(safe, admin), ...(best ? { price: (best.unitPriceCents / 100).toFixed(2) } : {}), supplierPricing: best ? { supplier: best.supplier, ...(admin ? { unitCostCents: best.unitCostCents, pricingBaseCents: best.pricingBaseCents, observedAt: new Date(best.observedAt).toISOString(), quantityVerified: Number.isSafeInteger(best.stockQuantity) && best.stockQuantity! > 0, ...(best.approvedCheapItemFloorCents !== undefined ? { approvedCheapItemFloorCents: best.approvedCheapItemFloorCents } : {}) } : {}), unitPriceCents: best.unitPriceCents, purchaseLimit: best.purchaseLimit, demandAllowed: true, validUntil: new Date(best.validUntil).toISOString() } : null };
   }) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

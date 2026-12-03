@@ -7,7 +7,7 @@ import { normalizeGtin } from "@/features/products/gtin";
 import { readClassification } from "@/features/products/catalog-operations";
 import { resolveCmedReference, type PublicPmcReference } from "@/features/products/cmed-reference";
 import { normalizeVerifiedMedicineProduct } from "@/features/products/medicine-presentation";
-import { readSupplierPricingBasis } from "./quote-policy";
+import { isCheapItemFloorEligibleClassification, readApprovedCheapItemFloor, readSupplierPricingBasis } from "./quote-policy";
 
 export { normalizeGtin, gtinVariants } from "@/features/products/gtin";
 
@@ -46,6 +46,7 @@ export type CommerceProduct = {
   price: unknown;
   promotionalPrice?: unknown;
   requiresPrescription?: boolean;
+  prescriptionType?: string;
   isPopularPharmacy?: boolean;
   imageUrl?: string | null;
   imageUrls?: string[];
@@ -54,7 +55,7 @@ export type CommerceProduct = {
   cmedReference?: unknown;
 };
 
-export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "eanNormalized" | "supplierOffers" | "requiresPrescription" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierDemandAllowed" | "catalogClassification" | "shippingProfile">, quantity = 1, now = Date.now()) {
+export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "eanNormalized" | "supplierOffers" | "requiresPrescription" | "prescriptionType" | "isPopularPharmacy" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierDemandAllowed" | "catalogClassification" | "shippingProfile">, quantity = 1, now = Date.now()) {
   if (isNotifyOnlyPendingLogistics(product.shippingProfile)) return null;
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_ITEM_QUANTITY || !Number.isFinite(now)) return null;
   const markup = product.supplierMarkupBps ?? 6000;
@@ -62,6 +63,9 @@ export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "ean
   const ean = normalizeGtin(product.eanNormalized ?? product.ean);
   if (!ean) return null;
   const basis = readSupplierPricingBasis(product.supplierPricingBasis, ean);
+  const approvedFloor = !product.requiresPrescription && !product.isPopularPharmacy &&
+    (!product.prescriptionType || product.prescriptionType === "UNREVIEWED") && isCheapItemFloorEligibleClassification(product.catalogClassification)
+    ? readApprovedCheapItemFloor(product.supplierPricingBasis, ean) : null;
   const isMedicine = requiresSupplierTaxEvidence(product);
   // Prefer current eligible observations. For the demand policy, retain the last
   // structurally valid offer without rewriting its dates or inventory accounting.
@@ -77,14 +81,15 @@ export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "ean
       [offer.allocationQuantity, offer.reservedQuantity, offer.committedQuantity].some(value => !Number.isSafeInteger(value) || value < 0) ||
       (offer.stockQuantity !== null && (!Number.isSafeInteger(offer.stockQuantity) || offer.stockQuantity < 0))) return [];
     const pricingBaseCents = Math.max(basis ?? 0, offer.unitCostCents);
-    const unitPriceCents = priceWithMarkup(pricingBaseCents, markup);
+    const unitPriceCents = Math.max(priceWithMarkup(pricingBaseCents, markup), approvedFloor ?? 0);
     if (product.requiresPrescription && (!Number.isSafeInteger(offer.retailCeilingCents) || offer.retailCeilingCents! < 1)) return [];
     if (offer.retailCeilingCents != null && (!Number.isSafeInteger(offer.retailCeilingCents) || unitPriceCents > offer.retailCeilingCents)) return [];
     // The owner accepts supplier fulfilment above observed quantities. Keep the
     // observation and accounting intact; this limit bounds protocol/money only.
     const purchaseLimit = product.supplierDemandAllowed ? MAX_ORDER_ITEM_QUANTITY : Math.max(0, Math.min(offer.allocationQuantity, offer.stockQuantity ?? offer.allocationQuantity) - offer.reservedQuantity - offer.committedQuantity);
     if (purchaseLimit < quantity) return [];
-    return [{ ...offer, purchaseLimit, unitPriceCents, pricingBaseCents }];
+    return [{ ...offer, purchaseLimit, unitPriceCents, pricingBaseCents,
+      ...(approvedFloor !== null ? { approvedCheapItemFloorCents: approvedFloor } : {}) }];
   }).sort((a, b) => Number(new Date(a.validUntil).getTime() <= now) - Number(new Date(b.validUntil).getTime() <= now)
     || a.unitCostCents - b.unitCostCents || a.supplier.localeCompare(b.supplier) || a.id.localeCompare(b.id))[0] ?? null;
 }

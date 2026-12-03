@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { catalogKindLabels, classificationLabels, emptyClassification, medicineClassLabels, readClassification, type CatalogClassification } from "@/features/products/catalog-operations";
 import { decimalToMinorUnits } from "@/features/supplier-planning/form";
 import { priceWithMarkup } from "@/features/supplier-planning/planning";
+import { CHEAP_ITEM_MAX_BASIS_CENTS, CHEAP_ITEM_MIN_MARKUP_CENTS, isCheapItemFloorEligibleClassification } from "@/features/supplier-catalog/quote-policy";
 import { productDisplayName } from "@/features/products/display-name";
 import { formatCurrency } from "@/lib/utils";
 
@@ -17,7 +18,7 @@ export type CatalogQuickProduct = {
   ean?: string | null;
   catalogClassification?: unknown; supplierMarkupBps?: number; price: string; promotionalPrice: string | null;
   requiresPrescription: boolean;
-  supplierPricing?: { supplier: string; unitCostCents?: number; pricingBaseCents?: number; unitPriceCents: number; purchaseLimit: number; demandAllowed?: boolean; validUntil: string } | null;
+  supplierPricing?: { supplier: string; unitCostCents?: number; pricingBaseCents?: number; approvedCheapItemFloorCents?: number; observedAt?: string; quantityVerified?: boolean; unitPriceCents: number; purchaseLimit: number; demandAllowed?: boolean; validUntil: string } | null;
 };
 const selectStyle = "h-11 min-w-0 rounded-lg border border-line bg-white px-3 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-brand/30";
 const SupplierProductOffers = lazy(() => import("@/components/admin/supplier-product-offers").then(module => ({ default: module.SupplierProductOffers })));
@@ -25,6 +26,12 @@ const SupplierProductOffers = lazy(() => import("@/components/admin/supplier-pro
 export function ProductQuickControls({ product, canEdit, onSaved }: { product: CatalogQuickProduct; canEdit: boolean; onSaved: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   const [offersOpen, setOffersOpen] = useState(false);
+  const [floorOpen, setFloorOpen] = useState(false);
+  const [competitorEan, setCompetitorEan] = useState("");
+  const [competitorPrice, setCompetitorPrice] = useState("");
+  const [competitorUrl, setCompetitorUrl] = useState("");
+  const [competitorObservedAt, setCompetitorObservedAt] = useState("");
+  const [sameUnitConfirmed, setSameUnitConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [classification, setClassification] = useState(() => readClassification(product.catalogClassification));
   const [markup, setMarkup] = useState(String((product.supplierMarkupBps ?? 6000) / 100));
@@ -43,7 +50,53 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
   const pricingBase = pricing?.pricingBaseCents ?? pricing?.unitCostCents;
   const preservedBase = pricingBase !== undefined && pricing?.unitCostCents !== undefined && pricingBase !== pricing.unitCostCents
     ? formatCurrency(pricingBase / 100) : null;
-  try { const bps = decimalToMinorUnits(markup); if (distributor && pricingBase !== undefined && bps !== null) preview = priceWithMarkup(pricingBase, bps) / 100; } catch { /* Validation is explained when saving. */ }
+  try {
+    const bps = decimalToMinorUnits(markup);
+    if (distributor && pricingBase !== undefined && bps !== null) preview = Math.max(priceWithMarkup(pricingBase, bps),
+      isCheapItemFloorEligibleClassification(classification) && !product.requiresPrescription ? pricing?.approvedCheapItemFloorCents ?? 0 : 0) / 100;
+  } catch { /* Validation is explained when saving. */ }
+  const floorTarget = pricingBase === undefined ? null : pricingBase + CHEAP_ITEM_MIN_MARKUP_CENTS;
+  let percentPrice: number | null = null;
+  try { if (pricingBase !== undefined) percentPrice = priceWithMarkup(pricingBase, product.supplierMarkupBps ?? 6000); } catch { /* No review without a valid basis. */ }
+  const floorEligible = canEdit && distributor && Boolean(product.ean) && !product.requiresPrescription &&
+    isCheapItemFloorEligibleClassification(product.catalogClassification) &&
+    pricingBase !== undefined && Number.isSafeInteger(pricingBase) && pricingBase > 0 && pricingBase <= CHEAP_ITEM_MAX_BASIS_CENTS &&
+    pricing?.unitCostCents !== undefined && Number.isSafeInteger(pricing.unitCostCents) && pricing.unitCostCents > 0 &&
+    pricing.quantityVerified === true && typeof pricing.observedAt === "string" && Number.isFinite(Date.parse(pricing.observedAt)) &&
+    Date.parse(pricing.observedAt) <= now && Date.parse(pricing.validUntil) > now &&
+    percentPrice !== null && floorTarget !== null && percentPrice < floorTarget;
+
+  function openFloorReview() {
+    setCompetitorEan(""); setCompetitorPrice(""); setCompetitorUrl("");
+    setCompetitorObservedAt(""); setSameUnitConfirmed(false); setFloorOpen(true);
+  }
+  async function saveFloorReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !floorEligible || !pricing?.observedAt || pricing.unitCostCents === undefined) return;
+    try {
+      const cents = decimalToMinorUnits(competitorPrice);
+      if (!sameUnitConfirmed || !competitorObservedAt || !competitorEan.trim() || !cents) throw new Error("Confira o EAN, a unidade avulsa e o preço atual do concorrente.");
+      const source = new URL(competitorUrl.trim());
+      if (source.protocol !== "https:" || source.username || source.password) throw new Error("Informe uma fonte HTTPS sem credenciais na URL.");
+      if (Date.parse(pricing.validUntil) <= Date.now()) throw new Error("A oferta venceu. Recarregue o catálogo antes de conferir o piso.");
+      setBusy(true);
+      const response = await fetch(`/api/admin/produtos/${product.id}/operacao`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedUpdatedAt: product.updatedAt, cheapItemFloorReview: {
+          ean: competitorEan.trim(), supplier: pricing.supplier, supplierUnitCostCents: pricing.unitCostCents,
+          supplierObservedAt: pricing.observedAt, competitorUnitPriceCents: cents,
+          competitorUrl: competitorUrl.trim(), competitorObservedAt,
+        } }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) {
+        if (response.status === 409) { setFloorOpen(false); await onSaved(); }
+        throw new Error(payload.error ?? "Não foi possível salvar a conferência de piso.");
+      }
+      setFloorOpen(false); await onSaved(); toast.success("Conferência de piso salva.");
+    } catch (error) { toast.error(error instanceof Error ? error.message : "Não foi possível salvar a conferência."); }
+    finally { setBusy(false); }
+  }
 
   function changeKind(kind: CatalogClassification["kind"]) {
     setClassification(item => kind === "MEDICINE" ? { ...item, kind } : { ...emptyClassification, kind });
@@ -101,6 +154,8 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
         <p className="mt-1 text-xs leading-5 text-muted">Melhor oferta elegível para este EAN.</p>
         <p className="mt-1 text-xs font-semibold text-ink">{pricing ? `${pricing.supplier} · ${pricingStatus}` : "Sem oferta elegível para venda"}</p>
         {preservedBase && <p className="mt-1 text-xs text-muted">Base usada no preço: <strong>{preservedBase}</strong></p>}
+        {pricing?.approvedCheapItemFloorCents !== undefined && <p className="mt-1 text-xs text-muted">Piso conferido: <strong>{formatCurrency(pricing.approvedCheapItemFloorCents / 100)}</strong></p>}
+        {floorEligible && <Button className="mt-3 min-h-10 w-full" onClick={openFloorReview} size="sm" type="button" variant="secondary">Conferir piso de venda</Button>}
         <Button className="mt-3 min-h-10 w-full" disabled={!product.ean} onClick={() => setOffersOpen(true)} size="sm" type="button" variant="secondary">Comparar / editar custos</Button>
         {!product.ean && <p className="mt-1 text-xs leading-5 text-muted">Cadastre o EAN para comparar e editar os custos das distribuidoras.</p>}
       </div>}
@@ -123,6 +178,7 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
               {distributor ? <>
                 <div className="flex flex-wrap justify-between gap-3 text-sm"><span>Custo da oferta: <strong>{pricing?.unitCostCents !== undefined ? formatCurrency(pricing.unitCostCents / 100) : "não disponível"}</strong></span><span>Venda após ajuste: <strong>{preview === null ? "aguarda oferta" : formatCurrency(preview)}</strong></span></div>
                 {preservedBase && <p className="text-xs text-muted">Base usada no preço: <strong>{preservedBase}</strong></p>}
+                {pricing?.approvedCheapItemFloorCents !== undefined && <p className="text-xs text-muted">Piso conferido: <strong>{formatCurrency(pricing.approvedCheapItemFloorCents / 100)}</strong>. Aplicável enquanto a classificação permanecer elegível.</p>}
                 {pricing && <p className="text-xs font-semibold text-amber-800">{pricing.supplier} · {pricingStatus}. Confira custo e disponibilidade antes de salvar.</p>}
                 <label className="grid gap-2 text-sm font-bold">Acréscimo sobre o custo (%)<Input inputMode="decimal" value={markup} onChange={event => setMarkup(event.target.value)} required /></label>
                 <p className="text-xs leading-5 text-muted">O preço acompanha o custo elegível do mesmo EAN, conforme a resolução comercial do servidor. Acréscimo não é margem líquida. Pedidos em aberto impedem alterar o percentual.</p>
@@ -140,6 +196,25 @@ export function ProductQuickControls({ product, canEdit, onSaved }: { product: C
             </div>
           </fieldset>
           <div className="flex justify-end gap-2 border-t border-line pt-4"><Button disabled={busy} onClick={() => setOpen(false)} type="button" variant="secondary">Cancelar</Button><Button disabled={busy || !changed} type="submit">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Salvar ajuste</Button></div>
+        </form>
+      </DialogContent>
+    </Dialog>}
+    {canEdit && floorOpen && <Dialog open={floorOpen} onOpenChange={value => { if (!busy) setFloorOpen(value); }}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader><DialogTitle>Conferir piso de venda</DialogTitle><DialogDescription>{productDisplayName(product.name)} · EAN {product.ean}</DialogDescription></DialogHeader>
+        <form className="grid gap-4" onSubmit={saveFloorReview}>
+          <fieldset className="grid gap-4" disabled={busy || !floorEligible}>
+            <p className="text-sm leading-6">Simulação: base {pricingBase === undefined ? "indisponível" : formatCurrency(pricingBase / 100)} + {formatCurrency(CHEAP_ITEM_MIN_MARKUP_CENTS / 100)} = {floorTarget === null ? "indisponível" : formatCurrency(floorTarget / 100)}. O servidor valida a evidência e o preço normal concorrente antes de aplicar. Estudo de margem: despesas, tributos e frete continuam separados.</p>
+            <label className="grid gap-2 text-sm font-bold">EAN lido no concorrente<Input value={competitorEan} onChange={event => { setCompetitorEan(event.target.value); setCompetitorObservedAt(""); setSameUnitConfirmed(false); }} inputMode="numeric" required /></label>
+            <label className="grid gap-2 text-sm font-bold">Preço unitário normal do concorrente (R$)<Input value={competitorPrice} onChange={event => { setCompetitorPrice(event.target.value); setCompetitorObservedAt(""); }} inputMode="decimal" required /></label>
+            <label className="grid gap-2 text-sm font-bold">Fonte concorrente (HTTPS)<Input value={competitorUrl} onChange={event => { setCompetitorUrl(event.target.value); setCompetitorObservedAt(""); }} type="url" required /></label>
+            <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={sameUnitConfirmed} onChange={event => { setSameUnitConfirmed(event.target.checked); setCompetitorObservedAt(""); }} />Confirmei o mesmo EAN e a unidade avulsa à venda</label>
+            <p className="text-xs leading-5 text-muted">Consulte a página do concorrente agora. O botão registra o instante exato desta confirmação em ISO UTC, sem abrir ou consultar a URL automaticamente. Informe o preço normal da mesma unidade, sem cupom, assinatura ou multipack.</p>
+            <Button type="button" variant="secondary" disabled={!sameUnitConfirmed || !competitorEan.trim() || !competitorPrice.trim() || !competitorUrl.trim()} onClick={() => setCompetitorObservedAt(new Date().toISOString())}>Conferi o preço agora</Button>
+            {competitorObservedAt && <p className="break-all text-xs text-muted">Preço consultado em (ISO UTC): {competitorObservedAt}</p>}
+          </fieldset>
+          {!floorEligible && <p role="status" className="text-sm text-amber-800">A oferta não está mais apta à conferência. Recarregue o catálogo.</p>}
+          <div className="flex justify-end gap-2 border-t border-line pt-4"><Button disabled={busy} onClick={() => setFloorOpen(false)} type="button" variant="secondary">Cancelar</Button><Button disabled={busy || !floorEligible || !sameUnitConfirmed || !competitorObservedAt} type="submit">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Salvar conferência de piso</Button></div>
         </form>
       </DialogContent>
     </Dialog>}

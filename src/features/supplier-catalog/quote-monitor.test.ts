@@ -46,6 +46,18 @@ function fixture({ previousCost = 5000, reservation = false } = {}) {
   return { tx, product, observations, setReservation: (active: boolean) => { reservation = active; } };
 }
 
+test("atualização da base preserva só o piso aprovado do mesmo EAN", async () => {
+  for (const scenario of ["valid", "invalid-floor", "other-ean"]) {
+    const { tx, product } = fixture();
+    product.supplierPricingBasis = { ean: scenario === "other-ean" ? "other" : ean, unitCostCents: 5000, arbitrary: "discard",
+      cheapItemFloor: { version: 1, unitPriceCents: scenario === "invalid-floor" ? 601 : 500, arbitrary: "discard" } };
+    const result = await recordSupplierQuote(tx, { ...input, unitCostCents: 5100 }, { apply: true });
+    assert.equal(result.status, "APPLIED");
+    assert.deepEqual(product.supplierPricingBasis, { ean, unitCostCents: 5100,
+      ...(scenario === "valid" ? { cheapItemFloor: { version: 1, unitPriceCents: 500 } } : {}) });
+  }
+});
+
 test("observação ANB por EAN guarda o preço de tela somente no histórico", async () => {
   const { tx, product, observations } = fixture();
   const draft = { productId: product.id, eanNormalized: ean, observedAt: new Date().toISOString(), displayPriceCents: 4200, evidenceDigest: "a".repeat(64) };

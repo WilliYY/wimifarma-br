@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { gtinVariants, normalizeGtin, resolveSupplierOffer, toSaleProduct, withCommerceAvailability } from "./commerce";
+import { isCheapItemFloorEligibleClassification, readApprovedCheapItemFloor } from "./quote-policy";
 
 test("DTO de venda corrige somente identidade Cimegripe conferida e preserva regras comerciais e registro original", () => {
   const row = { name: "Cimegrip20cp", ean: "7896523200576", brand: "Cimed", activeIngredients: [], stock: 7, price: "15.99", promotionalPrice: null, requiresPrescription: false, prescriptionType: "UNREVIEWED", isPopularPharmacy: false, slug: "cimegrip-20cp" };
@@ -23,6 +24,72 @@ test("DTO de venda corrige somente identidade Cimegripe conferida e preserva reg
 const now = Date.parse("2026-10-17T15:00:00Z");
 const offer = { id: "offer-a", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, retailCeilingCents: 2000, available: true, stockQuantity: null, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(now - 1000), validUntil: new Date(now + 1000) };
 const product = { inventorySource: "DISTRIBUTOR" as const, ean: "1234567890128", eanNormalized: offer.eanNormalized, stock: 17, price: "99.00", promotionalPrice: "98.00", supplierOffers: [offer] };
+
+const hygieneClassification = { kind: "HYGIENE", medicineClass: "UNCLASSIFIED", ethical: false, otc: false };
+const approvedBasis = { ean: offer.eanNormalized, unitCostCents: 100, cheapItemFloor: { version: 1, unitPriceCents: 500 } };
+const cheapProduct = { ...product, supplierPricingBasis: approvedBasis, catalogClassification: hygieneClassification,
+  supplierOffers: [{ ...offer, unitCostCents: 100, retailCeilingCents: 1000 }] };
+
+test("piso aprovado aceita só base válida, EAN exato e centavos inteiros entre 101 e 600", () => {
+  assert.equal(readApprovedCheapItemFloor(approvedBasis, offer.eanNormalized), 500);
+  for (const value of [null, {}, { ...approvedBasis, ean: product.ean }, { ...approvedBasis, unitCostCents: 0 },
+    ...[100, 601, 101.5, "500", NaN].map(unitPriceCents => ({ ...approvedBasis, cheapItemFloor: { version: 1, unitPriceCents } })),
+    { ...approvedBasis, cheapItemFloor: { version: 2, unitPriceCents: 500 } }]) {
+    assert.equal(readApprovedCheapItemFloor(value, offer.eanNormalized), null);
+  }
+  for (const unitPriceCents of [101, 600]) assert.equal(readApprovedCheapItemFloor({ ...approvedBasis, cheapItemFloor: { version: 1, unitPriceCents } }, offer.eanNormalized), unitPriceCents);
+});
+
+test("piso exige classificação não medicamentosa canônica e coerente", () => {
+  for (const kind of ["HYGIENE", "PERFUMERY", "SUPPLEMENT", "FOOD", "OTHER"]) {
+    assert.equal(isCheapItemFloorEligibleClassification({ ...hygieneClassification, kind }), true);
+  }
+  for (const value of [null, { kind: "HYGIENE" }, { ...hygieneClassification, kind: "UNCLASSIFIED" },
+    { ...hygieneClassification, kind: "MEDICINE" }, { ...hygieneClassification, medicineClass: "GENERIC" },
+    { ...hygieneClassification, otc: true }, { ...hygieneClassification, ethical: true }]) {
+    assert.equal(isCheapItemFloorEligibleClassification(value), false);
+    assert.equal(resolveSupplierOffer({ ...cheapProduct, catalogClassification: value }, 1, now)?.unitPriceCents, 160);
+  }
+});
+
+test("piso aprovado eleva só o preço inferior e não vaza metadata na venda pública", () => {
+  const selected = resolveSupplierOffer(cheapProduct, 1, now);
+  assert.equal(selected?.unitPriceCents, 500);
+  assert.equal(selected?.approvedCheapItemFloorCents, 500);
+  assert.equal(resolveSupplierOffer({ ...cheapProduct, supplierPricingBasis: { ...approvedBasis, unitCostCents: 400 } }, 1, now)?.unitPriceCents, 640);
+  assert.equal(resolveSupplierOffer({ ...cheapProduct, supplierPricingBasis: { ...approvedBasis, unitCostCents: 400 } }, 1, now)?.approvedCheapItemFloorCents, 500);
+  const sale = withCommerceAvailability(cheapProduct, now);
+  assert.equal(sale.price, "5.00");
+  assert.equal("supplierPricingBasis" in sale, false);
+  assert.equal("approvedCheapItemFloorCents" in sale, false);
+  for (const patch of [{ requiresPrescription: true }, { isPopularPharmacy: true }, { prescriptionType: "CONTROLLED" }]) {
+    const restricted = resolveSupplierOffer({ ...cheapProduct, ...patch }, 1, now);
+    assert.equal(restricted?.unitPriceCents, 160);
+    assert.equal(restricted && "approvedCheapItemFloorCents" in restricted, false);
+  }
+  for (const supplierPricingBasis of [undefined, { ...approvedBasis, ean: "other" }, { ...approvedBasis, cheapItemFloor: { version: 1, unitPriceCents: 601 } }]) {
+    const selected = resolveSupplierOffer({ ...cheapProduct, supplierPricingBasis }, 1, now);
+    assert.equal(selected?.unitPriceCents, 160);
+    assert.equal(selected && "approvedCheapItemFloorCents" in selected, false);
+  }
+});
+
+test("piso acima do teto torna a oferta inelegível e vencimento não revoga aprovação", () => {
+  const capped = resolveSupplierOffer({ ...cheapProduct, supplierOffers: [{ ...cheapProduct.supplierOffers[0], retailCeilingCents: 499 }] }, 1, now);
+  assert.equal(capped, null);
+  const alternatives = resolveSupplierOffer({ ...cheapProduct, supplierOffers: [
+    { ...cheapProduct.supplierOffers[0], retailCeilingCents: 499 },
+    { ...cheapProduct.supplierOffers[0], id: "dm-cheap", supplier: "DM", unitCostCents: 110, retailCeilingCents: 500 },
+  ] }, 1, now);
+  assert.equal(alternatives?.supplier, "DM");
+  assert.equal(alternatives?.unitPriceCents, 500);
+  assert.equal(resolveSupplierOffer({ ...cheapProduct, supplierOffers: [{ ...cheapProduct.supplierOffers[0], retailCeilingCents: 159 }] }, 1, now), null);
+  const historic = { ...cheapProduct, supplierDemandAllowed: true, supplierOffers: [{ ...cheapProduct.supplierOffers[0], observedAt: new Date(now - 2000), validUntil: new Date(now - 1000) }] };
+  const before = structuredClone(historic);
+  assert.equal(resolveSupplierOffer(historic, 1, now)?.unitPriceCents, 500);
+  assert.equal(resolveSupplierOffer({ ...historic, supplierDemandAllowed: false }, 1, now), null);
+  assert.deepEqual(historic, before);
+});
 
 test("normaliza GTIN válido sem misturar apresentações de embalagem", () => {
   assert.equal(normalizeGtin("1234567890128"), "01234567890128");

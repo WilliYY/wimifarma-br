@@ -31,11 +31,13 @@ const bundle = build({
       import {ProductQuickControls} from './src/components/admin/product-quick-controls';
       const kind=new URLSearchParams(location.search).get('kind');
       const base=${JSON.stringify(product)};
+      const floorProduct={...base,supplierMarkupBps:2500,catalogClassification:{kind:'HYGIENE',medicineClass:'UNCLASSIFIED',ethical:false,otc:false},supplierPricing:{...base.supplierPricing,unitPriceCents:250,observedAt:new Date(Date.now()-60000).toISOString(),validUntil:new Date(Date.now()+3600000).toISOString(),quantityVerified:true}};
+      const restrictedFloor=kind==='floor-no-cost'?{...floorProduct,supplierPricing:{...floorProduct.supplierPricing,unitCostCents:undefined,pricingBaseCents:200}}:kind==='floor-medicine'?{...floorProduct,catalogClassification:{...floorProduct.catalogClassification,kind:'MEDICINE'}}:kind==='floor-no-ean'?{...floorProduct,ean:null}:floorProduct;
       function FixtureApp(){
-        const [product,setProduct]=useState(kind==='physical'?{...base,inventorySource:'PHARMACY',price:'4.20',supplierPricing:null}:kind==='no-offer'?{...base,supplierPricing:null}:kind==='lower-cost'?{...base,supplierPricing:{...base.supplierPricing,unitCostCents:4800,pricingBaseCents:5000,unitPriceCents:7500}}:kind==='equal-base'?{...base,supplierPricing:{...base.supplierPricing,pricingBaseCents:base.supplierPricing.unitCostCents}}:base);
+        const [product,setProduct]=useState(['floor','floor-no-cost','floor-medicine','floor-no-ean','floor-readonly'].includes(kind)?restrictedFloor:kind==='floor-approved'?{...floorProduct,supplierPricing:{...floorProduct.supplierPricing,approvedCheapItemFloorCents:300}}:kind==='floor-unknown-stock'?{...floorProduct,supplierPricing:{...floorProduct.supplierPricing,quantityVerified:false}}:kind==='physical'?{...base,inventorySource:'PHARMACY',price:'4.20',supplierPricing:null}:kind==='no-offer'?{...base,supplierPricing:null}:kind==='lower-cost'?{...base,supplierPricing:{...base.supplierPricing,unitCostCents:4800,pricingBaseCents:5000,unitPriceCents:7500}}:kind==='equal-base'?{...base,supplierPricing:{...base.supplierPricing,pricingBaseCents:base.supplierPricing.unitCostCents}}:base);
         const [reloads,setReloads]=useState(0);
         async function reload(){const response=await fetch('/api/admin/produtos/distributor');if(!response.ok)throw new Error('Falha sintética ao recarregar');setProduct((await response.json()).data);setReloads(count=>count+1);}
-        return <><p>QA: somente dados sintéticos</p><output aria-label="Recargas do catálogo">{reloads}</output><ProductQuickControls product={product} canEdit={kind!=='readonly'} onSaved={reload}/><Toaster/></>;
+        return <><p>QA: somente dados sintéticos</p><output aria-label="Recargas do catálogo">{reloads}</output><ProductQuickControls product={product} canEdit={!['readonly','floor-readonly'].includes(kind)} onSaved={reload}/><Toaster/></>;
       }
       createRoot(document.getElementById('root')).render(<FixtureApp/>);`,
     resolveDir: process.cwd(), loader: "tsx",
@@ -107,6 +109,67 @@ async function openOffers(page: Page) {
 async function reviewAnb(page: Page) {
   await page.getByRole("button", { name: "Revisar oferta ANB", exact: true }).click();
 }
+
+test("conferência de piso envia evidência explícita isolada sem alterar percentual ou classificação", async () => {
+  await fixture(async (page, state) => {
+    await page.getByRole("button", { name: "Conferir piso de venda", exact: true }).click();
+    await expect(page.getByLabel("EAN lido no concorrente", { exact: true })).toHaveValue("");
+    await page.getByLabel("EAN lido no concorrente", { exact: true }).fill(ean);
+    await page.getByLabel("Preço unitário normal do concorrente (R$)", { exact: true }).fill("4,99");
+    await page.getByLabel("Fonte concorrente (HTTPS)", { exact: true }).fill("https://example.com/produto");
+    await page.getByLabel("Confirmei o mesmo EAN e a unidade avulsa à venda").check();
+    await page.getByRole("button", { name: "Conferi o preço agora", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("Simulação");
+    await page.getByRole("button", { name: "Salvar conferência de piso", exact: true }).click();
+    await expect(page.getByLabel("Recargas do catálogo")).toHaveText("1");
+    assert.equal(state.writes.length, 1);
+    const body = state.writes[0].body;
+    assert.deepEqual(Object.keys(body).sort(), ["cheapItemFloorReview", "expectedUpdatedAt"]);
+    assert.equal(body.expectedUpdatedAt, updatedAt);
+    const review = body.cheapItemFloorReview as Record<string, unknown>;
+    assert.deepEqual(Object.keys(review).sort(), ["competitorObservedAt", "competitorUnitPriceCents", "competitorUrl", "ean", "supplier", "supplierObservedAt", "supplierUnitCostCents"]);
+    assert.equal(review.ean, ean);
+    assert.equal(review.supplier, "ANB");
+    assert.equal(review.supplierUnitCostCents, 200);
+    assert.equal(review.competitorUnitPriceCents, 499);
+    assert.equal(review.competitorUrl, "https://example.com/produto");
+    for (const key of ["supplierObservedAt", "competitorObservedAt"]) assert.equal(new Date(review[key] as string).toISOString(), review[key]);
+  }, "floor");
+});
+
+test("saldo desconhecido, oferta vencida e custo ausente não oferecem conferência de piso", async () => {
+  for (const kind of ["floor-unknown-stock", "floor-no-cost", "floor-medicine", "floor-no-ean", "floor-readonly", "distributor", "no-offer", "readonly"]) {
+    await fixture(async page => {
+      await expect(page.getByRole("button", { name: "Conferir piso de venda", exact: true })).toHaveCount(0);
+    }, kind);
+  }
+});
+
+test("fonte insegura bloqueia envio e mudanças de evidência exigem nova conferência", async () => {
+  await fixture(async (page, state) => {
+    await page.getByRole("button", { name: "Conferir piso de venda", exact: true }).click();
+    await page.getByLabel("EAN lido no concorrente", { exact: true }).fill(ean);
+    await page.getByLabel("Preço unitário normal do concorrente (R$)", { exact: true }).fill("4,99");
+    await page.getByLabel("Fonte concorrente (HTTPS)", { exact: true }).fill("http://example.com/produto");
+    await page.getByLabel("Confirmei o mesmo EAN e a unidade avulsa à venda").check();
+    await page.getByRole("button", { name: "Conferi o preço agora", exact: true }).click();
+    await page.getByRole("button", { name: "Salvar conferência de piso", exact: true }).click();
+    await expect(page.getByText("Informe uma fonte HTTPS sem credenciais na URL.")).toBeVisible();
+    assert.deepEqual(state.writes, []);
+    await page.getByLabel("Fonte concorrente (HTTPS)", { exact: true }).fill("https://example.com/produto");
+    await expect(page.getByRole("button", { name: "Salvar conferência de piso", exact: true })).toBeDisabled();
+  }, "floor");
+});
+
+test("prévia conserva piso aprovado enquanto classificação continua elegível", async () => {
+  await fixture(async page => {
+    await page.getByRole("button", { name: "Editar venda e classificação", exact: true }).click();
+    await page.getByLabel("Acréscimo sobre o custo (%)", { exact: true }).fill("10");
+    await expect(page.getByRole("dialog")).toContainText(/Venda após ajuste:\s*R\$\s*3,00/);
+    await page.getByRole("combobox", { name: /Tipo de produto/ }).selectOption("MEDICINE");
+    await expect(page.getByRole("dialog")).toContainText(/Venda após ajuste:\s*R\$\s*2,20/);
+  }, "floor-approved");
+});
 
 test("custo resolvido vencido continua visível com venda do servidor e cabe em 320, 390 e 1280 px", async () => {
   await fixture(async (page, state) => {

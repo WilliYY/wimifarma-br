@@ -16,7 +16,7 @@ import { isValidGtin, productIdentityKey } from "@/features/products/identity";
 import { invalidateShippingProfile } from "@/features/shipping/product-draft";
 import { privateSupplierImageAllowed } from "@/features/product-images/private-supplier-policy";
 import { classificationIsConsistent, emptyClassification, readClassification } from "@/features/products/catalog-operations";
-import { validateSupplierMarkupChange } from "@/features/products/catalog-operations-service";
+import { validateApprovedCheapItemFloorChange, validateSupplierMarkupChange } from "@/features/products/catalog-operations-service";
 import { validatePhotoPublication } from "@/features/products/photo-publication-policy";
 import { validateShippingPublication } from "@/features/products/shipping-publication-policy";
 
@@ -194,6 +194,10 @@ export async function PATCH(
       await validateSupplierMarkupChange(transaction, current, parsed.data.supplierMarkupBps);
       if (current.requiresPrescription && !productData.requiresPrescription && guard.session?.user.role !== "ADMIN") throw new ProductMutationError("Somente o administrador pode retirar a exigência de receita.", 403);
       if (!prescriptionClassificationIsConsistent({ requiresPrescription: productData.requiresPrescription, prescriptionType })) throw new ProductMutationError("Atualize o tipo de receita antes de retirar a exigência de receita.", 422);
+      await validateApprovedCheapItemFloorChange(transaction, current, {
+        ean: effectiveEan, eanNormalized: canonicalEan, inventorySource: productData.inventorySource ?? current.inventorySource,
+        catalogClassification, prescriptionType, requiresPrescription: productData.requiresPrescription, isPopularPharmacy: productData.isPopularPharmacy,
+      });
       const shippingProfile = preserveNotifyOnlyPendingLogistics(current.shippingProfile, productData.shippingProfile ?? (identityChanged ? invalidateShippingProfile(current.shippingProfile) : undefined)) as typeof productData.shippingProfile;
       const imageUrl = imageAsset?.url ?? (clearImage ? null : normalizedImageUrl ?? current.imageUrl);
       if (!privateSupplierImageAllowed(imageUrl, parsed.data.inventorySource ?? current.inventorySource, productData.requiresPrescription)) {

@@ -31,11 +31,29 @@ export function classificationLabels(value: unknown) {
 
 export const supplierMarkupSchema = z.number().int().min(0).max(10000);
 const money = z.number().positive().max(99999999.99).refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 0.000001, "Use até duas casas decimais.");
+const reviewCents = z.number().int().positive().max(1_000_000);
+const cheapItemFloorReviewSchema = z.object({
+  ean: z.string().trim().regex(/^(?:\d{8}|\d{12,14})$/),
+  supplier: z.enum(["ANB", "SANTA_CRUZ", "PROFARMA", "DM", "GAM"]),
+  supplierUnitCostCents: reviewCents,
+  supplierObservedAt: z.iso.datetime({ offset: true }),
+  competitorUnitPriceCents: reviewCents,
+  competitorUrl: z.string().trim().max(2048).refine(value => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && !url.username && !url.password && url.hostname.includes(".")
+        && !/(^|\.)wimifarma\.com\.br$/i.test(url.hostname.replace(/\.$/, ""));
+    } catch { return false; }
+  }, "Informe o link HTTPS do produto na loja concorrente."),
+  competitorObservedAt: z.iso.datetime({ offset: true }),
+}).strict();
 export const quickProductUpdateSchema = z.object({
   expectedUpdatedAt: z.iso.datetime(),
   catalogClassification: catalogClassificationSchema.optional(),
   supplierMarkupBps: supplierMarkupSchema.optional(),
   price: money.optional(),
   promotionalPrice: money.nullable().optional(),
-}).strict().refine(value => Object.keys(value).length > 1, "Informe uma alteração.");
+  cheapItemFloorReview: cheapItemFloorReviewSchema.optional(),
+}).strict().refine(value => Object.keys(value).length > 1, "Informe uma alteração.")
+  .refine(value => !value.cheapItemFloorReview || Object.keys(value).length === 2, "Confira o piso em um ajuste separado.");
 export type QuickProductUpdate = z.infer<typeof quickProductUpdateSchema>;
