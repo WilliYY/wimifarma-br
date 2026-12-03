@@ -45,7 +45,7 @@ export async function quoteCart(postalCode: string, items: CheckoutRequest["item
   });
   const fingerprint = shippingFingerprint(items, products);
   const expiresAt = Date.now() + 15 * 60 * 1000;
-  const preparationDays = products.some(p => p.inventorySource === "DISTRIBUTOR") ? Math.max(settings.preparationDays, getSupplierPreparationEstimate(new Date()).preparationDays) : settings.preparationDays;
+  const preparationDays = products.some(p => p.inventorySource === "DISTRIBUTOR") ? Math.max(settings.preparationDays, getSupplierPreparationEstimate(new Date()).preparationBusinessDays) : settings.preparationDays;
   const packing = { products: packingProducts, inputMeasurementBasis: estimated ? "estimated" as const : "measured" as const };
   let accessToken: ReturnType<typeof shippingAccessToken> | undefined;
   const calculate = async (products: typeof packingProducts, ids: number[], timeoutMs?: number) => melhorEnvioRequest(settings, "/api/v2/me/shipment/calculate", await (accessToken ??= shippingAccessToken()), {
@@ -103,7 +103,7 @@ export async function validateOrderShipping(tx: Prisma.TransactionClient, input:
   if (!prepared.ok || discountCents > prepared.subtotalCents) throw new ShippingError("O carrinho mudou. Calcule o frete novamente.", 409);
   const benefit = direct ? correiosBenefit(payload.priceCents) : superFrete ? superFreteBenefit(payload.priceCents) : cartShippingBenefit({ settings, products, items: prepared.items, subtotalCents: prepared.subtotalCents, discountCents, quote: payload, economicPriceCents: payload.economicPriceCents });
   if ((direct && JSON.stringify(benefit) !== JSON.stringify(payload.benefit)) || benefit.customerPriceCents !== payload.benefit.customerPriceCents) throw new ShippingError("As condições do frete mudaram. Calcule novamente para confirmar o valor.", 409);
-  const preparationDays = products.some(p => p.inventorySource === "DISTRIBUTOR") ? Math.max(settings.preparationDays, getSupplierPreparationEstimate(new Date()).preparationDays) : settings.preparationDays;
+  const preparationDays = products.some(p => p.inventorySource === "DISTRIBUTOR") ? Math.max(settings.preparationDays, getSupplierPreparationEstimate(new Date()).preparationBusinessDays) : settings.preparationDays;
   if ((payload.preparationDays ?? (products.some(p => p.inventorySource === "DISTRIBUTOR") ? -1 : settings.preparationDays)) < preparationDays) throw new ShippingError("O prazo de preparação mudou. Calcule o frete novamente.", 409);
   const quote = {
     ...payload,

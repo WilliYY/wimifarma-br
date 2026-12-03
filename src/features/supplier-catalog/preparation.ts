@@ -34,7 +34,10 @@ function fromLocalCalendarTime(localTime: number) {
  */
 export function getSupplierPreparationEstimate(now: Date): {
   readyAt: Date;
+  /** Civil calendar offset, preserved when payment freezes the order preparation. */
   preparationDays: number;
+  /** Monday–Friday offset for carrier transit, with a one-day floor for future readiness. */
+  preparationBusinessDays: number;
   readyDateLabel: string;
 } {
   const localNow = localCalendarTime(now);
@@ -44,9 +47,16 @@ export function getSupplierPreparationEstimate(now: Date): {
   while (new Date(readyDate).getUTCDay() < 2) readyDate += DAY;
 
   const readyAt = fromLocalCalendarTime(readyDate + CLOSING);
+  // Carrier transit uses Monday–Friday days, unlike the civil offset saved on orders.
+  let preparationBusinessDays = 0;
+  for (let date = today + DAY; date <= readyDate; date += DAY) {
+    const weekday = new Date(date).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) preparationBusinessDays++;
+  }
   return {
     readyAt,
     preparationDays: (readyDate - today) / DAY,
+    preparationBusinessDays: Math.max(1, preparationBusinessDays),
     readyDateLabel: new Intl.DateTimeFormat("pt-BR", {
       timeZone: TIME_ZONE, day: "2-digit", month: "2-digit",
     }).format(readyAt),

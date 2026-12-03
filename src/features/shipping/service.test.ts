@@ -130,6 +130,9 @@ test("medication carrier acceptance is enforced both when quoting and submitting
     const packages = [{ dimensions: { width: 15, height: units.reduce((sum, item) => sum + item.height * item.quantity, 0), length: 20 }, weight: units.reduce((sum, item) => sum + item.weight * item.quantity, 0), insurance_value: units.reduce((sum, item) => sum + item.insurance_value * item.quantity, 0), products: units.map(({ id, quantity }) => ({ id, quantity })) }];
     return [1, 3].map(id => ({ id, name: `Serviço ${id}`, price: providerPrice, delivery_time: 3, company: { name: "Transportadora sintética" }, packages }));
   } };
+  class PreparationDate extends Date {
+    constructor(value?: string | number) { super(value ?? "2026-10-16T17:00:00-03:00"); }
+  }
   const loaded = { exports: {} as { quoteCart: (cep: string, items: CheckoutRequest["items"]) => Promise<ShippingSelection[]>; validateOrderShipping: (transaction: unknown, input: CheckoutRequest) => Promise<unknown> } };
   const superFreteFetch = async (url: string, init: RequestInit) => {
     superFreteRequests++;
@@ -140,7 +143,7 @@ test("medication carrier acceptance is enforced both when quoting and submitting
       packages: [{ dimensions: { width: parcel.width, height: parcel.height, length: parcel.length }, weight: parcel.weight, insurance_value: options.insurance_value }] }]);
   };
   vm.runInNewContext(bundle.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url),
-    process: { env }, Buffer, Date, fixture, console, fetch: superFreteFetch, AbortSignal });
+    process: { env }, Buffer, Date: PreparationDate, fixture, console, fetch: superFreteFetch, AbortSignal });
   const items = [{ productId: baseProduct.id, quantity: 1, expectedUnitPriceCents: 1000 }];
   const options = await loaded.exports.quoteCart("01001000", items);
   assert.deepEqual(Array.from(options, option => option.serviceId), [1]);
@@ -209,6 +212,13 @@ test("medication carrier acceptance is enforced both when quoting and submitting
   products = [{ ...baseProduct, category: "Higiene", price: "200.00", inventorySource: "DISTRIBUTOR", supplierOffers: [offer] }];
   const commercialItems = [{ productId: baseProduct.id, quantity: 1, expectedUnitPriceCents: 20000 }];
   const near = await loaded.exports.quoteCart("01001000", commercialItems);
+  assert.equal(near[0].deliveryDays, 5, "Friday cutoff to Tuesday adds two business preparation days to three transit days");
+  assert.equal(verifyShippingQuote(near[0].token, key).preparationDays, 2);
+  integration.settings.preparationDays = 6;
+  const longerPreparation = await loaded.exports.quoteCart("01001000", commercialItems);
+  assert.equal(longerPreparation[0].deliveryDays, 9, "configured business-day minimum takes precedence");
+  await assert.rejects(loaded.exports.validateOrderShipping(tx, { ...input, items: commercialItems, shippingToken: near[0].token }), /prazo de preparação mudou/);
+  integration.settings.preparationDays = defaultShippingSettings.preparationDays;
   assert.equal(near[0].benefit?.customerPriceCents, 0);
   const publicToken = Buffer.from(near[0].token.split(".")[0], "base64url").toString();
   for (const hidden of ["unitCostCents", "supplierOffers", "minimumContributionBps", "variableCostReserveBps"]) assert.equal(publicToken.includes(hidden), false);

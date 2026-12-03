@@ -35,6 +35,24 @@ test("informa dia e mês no calendário de São Paulo", () => {
   assert.equal(getSupplierPreparationEstimate(new Date("2026-10-16T16:59:59-03:00")).readyDateLabel, "17/10");
 });
 
+test("separa dias úteis para trânsito nacional dos dias civis preservados no pedido", () => {
+  for (const [timestamp, civilDays, businessDays] of [
+    ["2026-10-16T16:59:59.999-03:00", 1, 1],
+    ["2026-10-16T17:00:00-03:00", 4, 2],
+    ["2026-10-17T17:00:00-03:00", 3, 2],
+    ["2026-10-18T17:00:00-03:00", 2, 2],
+    ["2026-10-19T16:59:59.999-03:00", 1, 1],
+    ["2026-10-19T17:00:00-03:00", 2, 2],
+    ["2026-10-17T01:00:00Z", 4, 2],
+    ["2026-10-31T17:00:00-03:00", 3, 2],
+    ["2026-12-31T16:59:59-03:00", 1, 1],
+  ] as const) {
+    const estimate = getSupplierPreparationEstimate(new Date(timestamp));
+    assert.equal(estimate.preparationDays, civilDays, timestamp);
+    assert.equal(estimate.preparationBusinessDays, businessDays, timestamp);
+  }
+});
+
 test("primeira confirmação após o corte atualiza a previsão anterior ao pagamento", () => {
   const order = { paymentStatus: "PENDING", items: [{ inventorySource: "DISTRIBUTOR" }] };
   const preparation = getSupplierPreparationOnPayment(order, new Date("2026-10-16T17:00:00-03:00"));

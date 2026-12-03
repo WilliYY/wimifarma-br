@@ -54,10 +54,20 @@ export function catalogPageHref(path: string, page: number) {
 }
 
 export type StorefrontOptions = { page?: number; categories?: string[]; offers?: boolean; group?: CatalogGroup; sort?: CatalogSort; brand?: string; section?: string; query?: string };
-async function getCommercialStorefrontProducts({ categories, offers = false, group, sort, brand, section, query }: StorefrontOptions = {}) {
-  const prisma = getPrisma();
+type StorefrontReader = Pick<Prisma.TransactionClient, "product">;
+
+async function storefrontLookups({ group, brand }: StorefrontOptions) {
   const groupedNames = group ? catalogGroupNames(await getPublicCategories(), group) : undefined;
   const brandNames = brand !== undefined ? matchingBrandNames(await getPublicBrandRecords(), brand) : undefined;
+  return { groupedNames, brandNames };
+}
+
+type StorefrontSnapshot = Awaited<ReturnType<typeof storefrontLookups>> & { reader: StorefrontReader };
+
+async function getCommercialStorefrontProducts(options: StorefrontOptions, snapshot?: StorefrontSnapshot) {
+  const { categories, offers = false, group, sort, brand, section, query } = options;
+  const prisma = snapshot?.reader ?? getPrisma();
+  const { groupedNames, brandNames } = snapshot ?? await storefrontLookups(options);
   const infantCandidates: Prisma.ProductWhereInput[] = group === "baby" ? ["baby", "bebe", "bebê", "infantil", "infantis"].flatMap(term => [
     { name: { contains: term, mode: "insensitive" as const } }, { brand: { contains: term, mode: "insensitive" as const } },
   ]) : [];
@@ -112,23 +122,34 @@ async function getCommercialStorefrontProducts({ categories, offers = false, gro
 
 /** Existing commerce callers (home, offers, brands) retain their Product contract. */
 export async function getStorefrontProducts(options: StorefrontOptions = {}) {
-  const { now, ...result } = await getCommercialStorefrontProducts(options);
-  const page = catalogPageNumber(String(options.page ?? 1));
-  return { ...result, products: await hydrateStorefrontPage(result.products.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), now) };
+  if (!options.offers) return readStorefrontPage(options);
+
+  // Resolve shared category and brand queries before taking the transaction's connection.
+  const lookups = await storefrontLookups(options);
+  return getPrisma().$transaction(reader => readStorefrontPage(options, { ...lookups, reader }), { isolationLevel: "RepeatableRead" });
 }
 
-async function hydrateStorefrontPage(products: { id: string }[], now: number) {
+async function readStorefrontPage(options: StorefrontOptions, snapshot?: StorefrontSnapshot) {
+  const { now, ...result } = await getCommercialStorefrontProducts(options, snapshot);
+  const page = catalogPageNumber(String(options.page ?? 1));
+  const visible = result.products.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  return { ...result, products: await hydrateStorefrontPage(visible, now, snapshot?.reader) };
+}
+
+async function hydrateStorefrontPage(products: { id: string }[], now: number, reader?: StorefrontReader) {
   if (!products.length) return [];
-  const rows = await getPrisma().product.findMany({ where: { status: "ACTIVE", id: { in: products.map(item => item.id) } }, select: storefrontSelect });
+  const rows = await (reader ?? getPrisma()).product.findMany({ where: { status: "ACTIVE", id: { in: products.map(item => item.id) } }, select: storefrontSelect });
   const byId = new Map(rows.map(row => [row.id, toSaleProduct(row, now)]));
   return products.flatMap(item => { const row = byId.get(item.id); return row ? [row] : []; });
 }
 
 /** Public browse pages count and paginate both sources, without synthetic prices. */
 export async function getPublicStorefrontProducts(options: StorefrontOptions = {}) {
+  if (options.offers) return getStorefrontProducts(options);
+
   const { now, ...result } = await getCommercialStorefrontProducts(options);
-  const { categories, offers, group, brand, section, query, sort } = options;
-  const identities = offers || brand !== undefined || group === "medicines" ? [] : await getPublicCatalogIdentities();
+  const { categories, group, brand, section, query, sort } = options;
+  const identities = brand !== undefined || group === "medicines" ? [] : await getPublicCatalogIdentities();
   const groupNames = group ? catalogGroupNames(await getPublicCategories(), group) : [];
   const subsection = catalogSections.find(item => item.id === section);
   const scoped = identities.filter(item => {

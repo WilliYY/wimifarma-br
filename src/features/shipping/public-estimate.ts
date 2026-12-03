@@ -54,7 +54,7 @@ export async function estimateProductShipping(input: PublicShippingEstimateReque
   const available = profile.enabled && profile.transportReviewed && !isNotifyOnlyPendingLogistics(product.shippingProfile)
     && sale.stock >= request.quantity && cargos.every(cargo => cargo !== "unspecified")
     && serviceIds.every(service => checkoutServices.includes(service));
-  const preparationDays = product.inventorySource === "DISTRIBUTOR" ? Math.max(settings.preparationDays, getSupplierPreparationEstimate(new Date()).preparationDays) : settings.preparationDays;
+  const preparationDays = product.inventorySource === "DISTRIBUTOR" ? Math.max(settings.preparationDays, getSupplierPreparationEstimate(new Date()).preparationBusinessDays) : settings.preparationDays;
   const { weightGrams, widthCm, heightCm, lengthCm } = physical.data;
   const packing = { inputMeasurementBasis: profile.measurementBasis === "measured" ? "measured" as const : "estimated" as const,
     products: [{ id: product.id, quantity: request.quantity, insurance_value: unitPriceCents / 100, width: widthCm, height: heightCm, length: lengthCm, weight: weightGrams / 1000 }] };

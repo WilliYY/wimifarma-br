@@ -14,12 +14,13 @@ test("public estimate calculates complete drafts without approving shipment or e
   const base = { id: "synthetic-product", name: "Produto sintético", slug: "synthetic", category: "Higiene", price: "25.00", promotionalPrice: "20.00", status: "ACTIVE", stock: 10, requiresPrescription: false, prescriptionType: undefined, isPopularPharmacy: false, shippingProfile: profile, updatedAt: new Date(0), inventorySource: "PHARMACY", supplierOffers: [] };
   let product: Record<string, unknown> = { ...base };
   let failure = false;
+  let transitDays = 3;
   const calls: { services: string; products: { id: string; width: number; height: number; length: number; weight: number; insurance_value: number; quantity: number }[] }[] = [];
   const integration = { settings: { enabled: true, environment: "production", originPostalCode: "87525000", originCity: "Ivaté", originState: "PR", postingLocations: [], preparationDays: 2, serviceIds: [1, 2, 3], contactEmail: "qa@example.invalid" }, revision: 1 };
   const fixture = { integration, db: { product: { findUnique: async () => product } }, provider: async (...args: unknown[]) => {
     if (failure) throw new Error("synthetic provider failure");
     const request = args[3] as typeof calls[number]; calls.push(request);
-    return request.services.split(",").map(Number).map(id => ({ id, name: `Serviço ${id}`, price: "12.50", delivery_time: 3, company: { name: "Transportadora sintética" }, packages: request.products.map(p => ({ dimensions: { width: p.width, height: p.height * p.quantity, length: p.length }, weight: p.weight * p.quantity, insurance_value: p.insurance_value * p.quantity, products: [{ id: p.id, quantity: p.quantity }] })) }));
+    return request.services.split(",").map(Number).map(id => ({ id, name: `Serviço ${id}`, price: "12.50", delivery_time: transitDays, company: { name: "Transportadora sintética" }, packages: request.products.map(p => ({ dimensions: { width: p.width, height: p.height * p.quantity, length: p.length }, weight: p.weight * p.quantity, insurance_value: p.insurance_value * p.quantity, products: [{ id: p.id, quantity: p.quantity }] })) }));
   } };
   const env: Record<string, string> = {};
   const directRequests: string[] = [];
@@ -32,7 +33,11 @@ test("public estimate calculates complete drafts without approving shipment or e
     return Response.json({ coProduto: code, pcFinal: "20,74", servicoAdicional: [{ coServAdicional: insurance, pcServicoAdicional: "0,74" }] });
   };
   const loaded = { exports: {} as { estimateProductShipping(input: { productId: string; quantity: number; postalCode: string }): Promise<{ mode: string; options: { priceCents: number; deliveryDays: number; serviceId: number; serviceCode?: string; benefit?: { customerPriceCents: number } }[] }> } };
-  vm.runInNewContext(compiled.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), process: { env }, Buffer, Date, fixture, console, URL, URLSearchParams, AbortSignal, fetch: fetchCorreios });
+  let preparationNow = "2026-10-16T17:00:00-03:00";
+  class PreparationDate extends Date {
+    constructor(value?: string | number) { super(value ?? preparationNow); }
+  }
+  vm.runInNewContext(compiled.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), process: { env }, Buffer, Date: PreparationDate, fixture, console, URL, URLSearchParams, AbortSignal, fetch: fetchCorreios });
   const input = { productId: base.id, quantity: 2, postalCode: "01001000" };
   const estimate = await loaded.exports.estimateProductShipping(input);
   assert.equal(estimate.mode, "estimate");
@@ -43,6 +48,22 @@ test("public estimate calculates complete drafts without approving shipment or e
   assert.equal(calls[0].products[0].quantity, 2);
   for (const secret of ["token", "supplier", "unitCost", "packaging", "shippingProfile"]) assert.equal(JSON.stringify(estimate).includes(secret), false);
   assert.deepEqual(product.shippingProfile, profile);
+  product = { ...base, inventorySource: "DISTRIBUTOR", ean: "7891234567895", supplierMarkupBps: 10000, supplierOffers: [{ id: "synthetic-offer", supplier: "ANB", eanNormalized: "07891234567895", unitCostCents: 1000, available: true, stockQuantity: 10, allocationQuantity: 10, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(Date.now() - 60_000), validUntil: new Date(Date.now() + 60_000) }] };
+  assert.equal((await loaded.exports.estimateProductShipping(input)).options[0].deliveryDays, 5, "Friday cutoff to Tuesday uses two business preparation days, not four civil days");
+  integration.settings.preparationDays = 6;
+  assert.equal((await loaded.exports.estimateProductShipping(input)).options[0].deliveryDays, 9, "keeps the configured preparation minimum");
+  integration.settings.preparationDays = 0;
+  transitDays = 0;
+  preparationNow = "2026-10-16T16:59:59.999-03:00";
+  assert.equal((await loaded.exports.estimateProductShipping(input)).options[0].deliveryDays, 1, "future Saturday readiness cannot promise zero days even with zero configured preparation and transit");
+  product = { ...base };
+  assert.equal((await loaded.exports.estimateProductShipping(input)).options[0].deliveryDays, 0, "distributor preparation floor does not affect physical inventory");
+  transitDays = 3;
+  preparationNow = "2026-10-16T17:00:00-03:00";
+  integration.settings.preparationDays = 6;
+  product = { ...base };
+  assert.equal((await loaded.exports.estimateProductShipping(input)).options[0].deliveryDays, 9, "physical inventory uses only the configured preparation");
+  integration.settings.preparationDays = 2;
   assert.throws(() => validateShippingProduct({ ...base, prescriptionType: undefined, status: "ACTIVE" } as Parameters<typeof validateShippingProduct>[0]), /aprovação.*pendente/, "checkout continues rejecting drafts despite complete measurements");
 
   product = { ...base, shippingProfile: { ...profile, approvedServiceIds: [] } };

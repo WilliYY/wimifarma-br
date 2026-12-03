@@ -57,18 +57,41 @@ function matchesWhere(row: Record<string, unknown>, where: Record<string, unknow
   });
 }
 
-async function fixture(rows: object[], brands: Parameters<typeof import("./brands").buildPublicBrands>[0] = [], validPhotos: string[] = [], respectSelect = false, respectWhere = false, identities: PublicCatalogIdentity[] = []) {
+async function fixture(rows: object[], brands: Parameters<typeof import("./brands").buildPublicBrands>[0] = [], validPhotos: string[] = [], respectSelect = false, respectWhere = false, identities: PublicCatalogIdentity[] = [], rowsAfterFirstRead?: object[]) {
   let query: Record<string, unknown> = {};
   const queries: Record<string, unknown>[] = [];
   const photoChecks: (string | null)[][] = [];
-  const db = { product: { fields: { price: "fixture-price" }, count: async () => rows.length, findMany: async (input: Record<string, unknown>) => { queries.push(input); if ((input.select as { brand?: boolean; id?: boolean }).brand && !(input.select as { id?: boolean }).id) return brands; if (!(input.where as { id?: unknown }).id) query = input; const matching = respectWhere ? rows.filter(row => matchesWhere(row as Record<string, unknown>, input.where as Record<string, unknown>)) : rows; const selected = input.take ? matching.slice(Number(input.skip ?? 0), Number(input.skip ?? 0) + Number(input.take)) : matching; return respectSelect ? selected.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => Boolean((input.select as Record<string, unknown>)[key])))) : selected; } } };
+  const isolationLevels: string[] = [];
+  let currentRows = rows;
+  const reader = (snapshot?: object[]) => ({ product: {
+    fields: { price: "fixture-price" },
+    count: async () => (snapshot ?? currentRows).length,
+    findMany: async (input: Record<string, unknown>) => {
+      queries.push(input);
+      const select = input.select as Record<string, unknown>;
+      if (select.brand && !select.id) return brands;
+      const where = input.where as Record<string, unknown>;
+      const source = snapshot ?? currentRows;
+      if (!where.id) {
+        query = input;
+        if (rowsAfterFirstRead) currentRows = rowsAfterFirstRead;
+      }
+      const matching = respectWhere ? source.filter(row => matchesWhere(row as Record<string, unknown>, where)) : source;
+      const selected = input.take ? matching.slice(Number(input.skip ?? 0), Number(input.skip ?? 0) + Number(input.take)) : matching;
+      return respectSelect ? selected.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => Boolean(select[key])))) : selected;
+    },
+  } });
+  const db = { ...reader(), $transaction: async (read: (tx: ReturnType<typeof reader>) => Promise<unknown>, options: { isolationLevel: string }) => {
+    isolationLevels.push(options.isolationLevel);
+    return read(reader(options.isolationLevel === "RepeatableRead" ? currentRows : undefined));
+  } };
   const bundle = await build({ entryPoints: ["src/features/products/storefront.ts"], bundle: true, write: false, platform: "node", format: "cjs", packages: "external", plugins: [{ name: "storefront-db", setup(builder) {
     builder.onResolve({ filter: /lib\/prisma$|home-photos$|catalog-identities\/public-query$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: args.path.endsWith("public-query") ? "export const getPublicCatalogIdentities=async()=>fixture.identities;" : args.path.endsWith("home-photos") ? "export const validatedHomePhotos=async urls=>{fixture.photoChecks.push(urls);return new Set(urls.filter(url=>fixture.validPhotos.includes(url)))};" : "export const getPrisma=()=>fixture.db;" }));
   } }] });
   const loaded = { exports: {} as typeof import("./storefront") };
   vm.runInNewContext(bundle.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), fixture: { db, validPhotos, photoChecks, identities }, URL });
-  return { service: loaded.exports, query: () => query, queries, photoChecks };
+  return { service: loaded.exports, query: () => query, queries, photoChecks, isolationLevels };
 }
 
 test("vitrine elimina estoque próprio vazio e ofertas sem saldo ou vencidas na consulta de candidatos", async () => {
@@ -91,6 +114,28 @@ test("vitrine elimina estoque próprio vazio e ofertas sem saldo ou vencidas na 
   assert.deepEqual(new Set(result.products.map(product => product.id)), new Set(["in-store", "current"]));
   const candidates = rows.filter(row => matchesWhere(row, queries[0].where as Record<string, unknown>));
   assert.deepEqual(candidates.map(row => row.id), ["in-store", "current", "reserved"]);
+});
+
+test("ofertas preservam quantidade, preço e contagem quando o saldo muda entre seleção e cartões", async () => {
+  const now = Date.now();
+  const offer = { id: "offer", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, available: true,
+    stockQuantity: 2, allocationQuantity: 2, committedQuantity: 0, reservedQuantity: 0,
+    observedAt: new Date(now - 60000), validUntil: new Date(now + 3600000) };
+  const product = { id: "qt-race", name: "Creme sintético", inventorySource: "DISTRIBUTOR", status: "ACTIVE", category: "Higiene",
+    ean: "1234567890128", stock: 0, price: "90.00", promotionalPrice: null, supplierOffers: [offer] };
+  const after = { ...product, supplierOffers: [{ ...offer, stockQuantity: 0 }] };
+  for (const entryPoint of ["getPublicStorefrontProducts", "getStorefrontProducts"] as const) {
+    const { service, isolationLevels } = await fixture([product], [], [], false, true, [], [after]);
+    const first = await service[entryPoint]({ offers: true });
+    assert.equal(first.count, 1);
+    assert.equal(first.products[0].id, product.id);
+    assert.equal("stock" in first.products[0] && first.products[0].stock > 0, true);
+    assert.equal("price" in first.products[0] && first.products[0].price, "16.00");
+    const next = await service[entryPoint]({ offers: true });
+    assert.equal(next.count, 0);
+    assert.equal(next.products.length, 0);
+    assert.deepEqual(isolationLevels, ["RepeatableRead", "RepeatableRead"]);
+  }
 });
 
 test("seleção semanal limita 200 antes dos filtros e hidrata só 24 cartões", async () => {
