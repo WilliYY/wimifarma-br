@@ -3,6 +3,7 @@ import { normalizeGtin } from "@/features/products/gtin";
 import { normalizeProductSearch, pressureDeviceSearchPrefix, productSearchPlan } from "@/features/products/public-search";
 import { publicProductImageUrl } from "@/features/product-images/private-supplier-policy";
 import { pharmacyLegalDetails } from "@/lib/site";
+import type { MiaubyAvailability } from "./catalog-availability";
 
 export const miaubyHistoryMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
@@ -17,6 +18,8 @@ export const miaubyRequestSchema = z.object({
 export type MiaubyHistoryMessage = z.infer<typeof miaubyHistoryMessageSchema>;
 
 export type MiaubyCatalogSource = {
+  availability?: MiaubyAvailability;
+  availabilityNotice?: string;
   inventorySource?: "PHARMACY" | "DISTRIBUTOR";
   catalogClassification?: unknown;
   activeIngredients: string[];
@@ -41,6 +44,8 @@ export type MiaubyCatalogProduct = Omit<
 
 function publicMiaubyProduct(product: MiaubyCatalogProduct): MiaubyCatalogProduct {
   return {
+    availability: product.availability,
+    availabilityNotice: product.availabilityNotice,
     inventorySource: product.inventorySource,
     catalogClassification: product.catalogClassification,
     brand: product.brand, category: product.category, id: product.id,

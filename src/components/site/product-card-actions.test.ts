@@ -23,11 +23,11 @@ const bundle = build({
       const kind=new URLSearchParams(location.search).get('kind');
       const product={id:'synthetic-product',slug:'produto-sintetico',name:kind==='detail-kit'?'Kit Elmex Sensitive 2 × 110 g':kind==='soap'?'Sabonete sintético 90 g':'Produto sintético',
         imageUrl:kind==='photo-grid'?'/fixture-product.svg':null,category:'Produto',brand:'Marca sintética',activeIngredients:[],searchTerms:[],
-        price:kind==='soap'?'3.44':kind==='promotion'||kind==='pmc-above'?'100.00':kind==='tiny'?'0.17':kind==='penny'?'0.01':'6.87',
-        promotionalPrice:kind==='promotion'||kind==='pmc-above'?'80.00':null,isPopularPharmacy:false,requiresPrescription:kind==='restricted',
-        prescriptionType:kind==='restricted'?'CONTROLLED':kind.startsWith('pmc')&&kind!=='pmc-rx'?'UNREVIEWED':'ORDINARY',stock:kind==='unavailable'?0:kind==='demand'?1:15,
-        ...(kind.startsWith('pmc')?{requiresPrescription:kind==='pmc-rx',catalogClassification:{kind:'MEDICINE',medicineClass:'GENERIC',ethical:false,otc:kind!=='pmc-rx'},
-          pmcReference:{amountCents:kind==='pmc-above'?7000:1000,column:'PMC 0 %',publishedOn:'2026-10-09',sourceUrl:'https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file',presentation:'10 MG COM X 10',laboratory:'Laboratório sintético',registration:'1234567890123',rates:[{label:'PMC 0 %',cents:1000},{label:'PMC 19,5 %',cents:1250},{label:'PMC 19,5 %  ALC',cents:1200}]}}:{}),
+        price:kind==='soap'?'3.44':kind==='promotion'||kind==='pmc-above'||kind.includes('promotion')?'100.00':kind==='tiny'?'0.17':kind==='penny'?'0.01':'6.87',
+        promotionalPrice:kind==='promotion'||kind==='pmc-above'||kind.includes('promotion')?'80.00':null,isPopularPharmacy:false,requiresPrescription:kind==='restricted',
+        prescriptionType:kind==='restricted'?'CONTROLLED':kind.startsWith('pmc')&&!kind.startsWith('pmc-rx')?'UNREVIEWED':'ORDINARY',stock:kind==='unavailable'?0:kind==='demand'?1:15,
+        ...(kind.startsWith('pmc')?{requiresPrescription:kind.startsWith('pmc-rx'),catalogClassification:{kind:'MEDICINE',medicineClass:'GENERIC',ethical:false,otc:!kind.startsWith('pmc-rx')},
+          pmcReference:{amountCents:kind==='pmc-above'?7000:kind.includes('promotion')?20000:1000,column:'PMC 0 %',publishedOn:'2026-10-09',sourceUrl:'https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file',presentation:'10 MG COM X 10',laboratory:'Laboratório sintético',registration:'1234567890123',rates:[{label:'PMC 0 %',cents:1000},{label:'PMC 19,5 %',cents:1250},{label:'PMC 19,5 %  ALC',cents:1200}]}}:{}),
         inventorySource:kind==='demand'?'DISTRIBUTOR':'PHARMACY',supplierDemandAllowed:kind==='demand'};
       const cartProduct={...product,unitPriceCents:687,originalPriceCents:null};
       const addToOtherCart=(cart,id)=>cart.commit({type:'add',product:{...cartProduct,id},quantity:1});
@@ -53,7 +53,7 @@ const bundle = build({
         {...product,id:'synthetic-similar',slug:'similar-sintetico',name:'Tadalafila 5 mg 30 comprimidos revestidos',brand:'MULTILAB INDUSTRIA E COMERCIO DE PRODUTOS FARMACEUTICOS LTDA',price:'12.90',requiresPrescription:true,prescriptionType:kind==='large-grid'?'CONTROLLED':'ORDINARY',cashbackEnabled:true,cashbackRateBps:100,
           catalogClassification:{kind:'MEDICINE',medicineClass:'SIMILAR',ethical:true,otc:false}}
       ]:[product];
-      function CartState(){const cart=useCart();return <output hidden data-testid="cart-state">{JSON.stringify(cart.items)}</output>};createRoot(document.getElementById('root')).render(kind==='pmc-details'?<ProductPmcDetails reference={product.pmcReference}/>:<CartProvider><CartState/>{kind==='cart-limit'&&<Toaster/>}{kind==='detail-kit'?<ProductPurchasePanel product={cartProduct}/>:cards.map(item=><PublicProductCard key={item.id} product={item}/>)}</CartProvider>);`,
+      function CartState(){const cart=useCart();return <output hidden data-testid="cart-state">{JSON.stringify(cart.items)}</output>};createRoot(document.getElementById('root')).render(kind==='pmc-details'?<ProductPmcDetails reference={product.pmcReference}/>:<CartProvider><CartState/>{kind==='cart-limit'&&<Toaster/>}{kind==='detail-kit'?<ProductPurchasePanel product={cartProduct}/>:cards.map(item=><PublicProductCard key={item.id} product={item} variant={kind.endsWith('compact')?'medicine-rail':'default'} weeklyOffer={kind==='pmc-weekly'}/>)}</CartProvider>);`,
     resolveDir: process.cwd(),
     loader: "tsx",
   },
@@ -83,7 +83,7 @@ function fixtureStyles(enabled: boolean) {
 
 async function fixture(run: (page: Page) => Promise<void>, kind = "physical") {
   const script = (await bundle).outputFiles[0].text;
-  const styles = await fixtureStyles(Boolean(process.env.PRODUCT_CARD_CAPTURE_ROOT) || kind.endsWith("grid") || kind === "pmc-details");
+  const styles = await fixtureStyles(Boolean(process.env.PRODUCT_CARD_CAPTURE_ROOT) || kind.endsWith("grid") || kind.startsWith("pmc"));
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage();
@@ -493,13 +493,13 @@ test("promoção cadastrada mantém somente referência real e preço atual do c
   }, "promotion");
 });
 
-test("referência elegível destaca economia sem rótulo técnico, preço anterior fictício ou desconto Pix", async () => {
+test("PMC elegível mostra referência explícita sem riscado, promoção ou desconto Pix", async () => {
   await fixture(async page => {
     const prices = page.getByRole("group", { name: "Preço do produto", exact: true });
-    await expect(prices.getByText(/PMC CMED/)).toHaveCount(0);
-    await expect(prices.locator("s")).toHaveText(/10,00/);
+    await expect(prices.getByText(/PMC de referência/)).toBeVisible();
+    await expect(prices.locator("s")).toHaveCount(0);
     await expect(prices.locator("strong")).toHaveText(/6,87/);
-    await expect(page.getByText("31% OFF", { exact: true })).toBeVisible();
+    await expect(page.getByText(/% OFF/)).toHaveCount(0);
     await expect(page.getByText(/32%|34%|Pix/)).toHaveCount(0);
     for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 760 });
@@ -531,7 +531,8 @@ test("PMC sem economia não empresta sua base ao percentual da promoção cadast
   await fixture(async page => {
     await expect(page.getByText(/PMC CMED|70,00/)).toHaveCount(0);
     await expect(page.getByRole("group", { name: "Preço do produto", exact: true }).locator("strong")).toHaveText(/80,00/);
-    await expect(page.getByText(/OFF|abaixo do PMC/)).toHaveCount(0);
+    await expect(page.getByText("20% OFF", { exact: true })).toHaveCount(1);
+    await expect(page.getByText(/abaixo do PMC/)).toHaveCount(0);
     await page.getByRole("button", { name: "Adicionar", exact: true }).click();
     await expectCartQuantity(page, 1);
     const item = await page.evaluate(() => JSON.parse(document.querySelector('[data-testid="cart-state"]')!.textContent!)[0]);
@@ -544,7 +545,7 @@ test("PMC mantém cards mistos alinhados e detalhes oficiais legíveis no celula
   await fixture(async page => {
     const cards = page.getByRole("article");
     await expect(cards).toHaveCount(4);
-    await expect(page.getByTitle(/abaixo do preço máximo de referência/)).toHaveCount(2);
+    await expect(page.getByText(/PMC de referência/)).toHaveCount(2);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -585,4 +586,42 @@ test("preço unitário em centavos continua igual ao carrinho em várias unidade
     await expect(page.getByText("3% no Pix", { exact: true })).toHaveCount(0);
     await expect(page.locator("s")).toHaveCount(0);
   }, "penny");
+});
+
+for (const kind of ["pmc-promotion", "pmc-promotion-compact"]) test(`${kind}: promoção real tem um selo e PMC neutro em mobile`, async () => {
+  await fixture(async page => {
+    const prices = page.getByRole("group", { name: "Preço do produto", exact: true });
+    await expect(page.getByText("20% OFF", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("60% OFF", { exact: true })).toHaveCount(0);
+    await expect(prices.locator("s")).toHaveText(/100,00/);
+    const reference = prices.getByText(/PMC de referência/).first();
+    await expect(reference).toContainText(/200,00/);
+    await expect(reference.locator("s, del, .line-through")).toHaveCount(0);
+    await expect(prices.locator("strong")).toHaveText(/80,00/);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 760 });
+      await expect(reference).toBeVisible();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+  }, kind);
+});
+
+test("oferta semanal com PMC isolado é apresentada como preço atual", async () => {
+  await fixture(async page => {
+    await expect(page.getByText("Preço atual", { exact: true })).toBeVisible();
+    await expect(page.getByText(/PMC de referência/)).toBeVisible();
+    await expect(page.getByText(/% OFF/)).toHaveCount(0);
+  }, "pmc-weekly");
+});
+
+test("receita com PMC e promoção mantém preço/carrinho sem ganhar selo promocional", async () => {
+  await fixture(async page => {
+    await expect(page.getByText(/% OFF|PMC de referência/)).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "Preço do produto", exact: true }).locator("strong")).toHaveText(/80,00/);
+    await page.getByRole("button", { name: "Adicionar", exact: true }).click();
+    await expectCartQuantity(page, 1);
+    const item = await page.evaluate(() => JSON.parse(document.querySelector('[data-testid="cart-state"]')!.textContent!)[0]);
+    assert.equal(item.unitPriceCents, 8000);
+    assert.equal(item.originalPriceCents, 10000);
+  }, "pmc-rx-promotion");
 });

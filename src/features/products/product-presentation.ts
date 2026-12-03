@@ -1,6 +1,8 @@
 import { getPickupEstimate, pickupTimeLabel } from "@/features/orders/pickup-estimate";
 import { getSupplierPreparationEstimate } from "@/features/supplier-catalog/preparation";
+import { readClassification } from "./catalog-operations";
 import { isMedicineProduct } from "./product-description";
+import { productTypeHint } from "./product-types";
 
 type PresentationInput = Parameters<typeof isMedicineProduct>[0] & { name: string };
 type PackagePresentation = { content: string | null; presentation: string; strength?: string };
@@ -116,9 +118,14 @@ export function productSaleUnitLabel(product: PresentationInput) {
 }
 
 export function productCareInformation(product: PresentationInput) {
-  return isMedicineProduct(product)
-    ? { medicine: true, title: "Cuidado em cada escolha", description: "Leia a embalagem e a bula. Em caso de dúvida, fale com o farmacêutico. Não use medicamentos sem orientação adequada." }
-    : { medicine: false, title: "Cuidados com o produto", description: "Confira o modo de uso, a validade e os cuidados de conservação na embalagem. Use somente nas áreas indicadas pelo fabricante." };
+  if (isMedicineProduct(product)) {
+    return { medicine: true, title: "Cuidado em cada escolha", description: "Leia a embalagem e a bula. Em caso de dúvida, fale com o farmacêutico. Não use medicamentos sem orientação adequada." };
+  }
+  const kind = readClassification(product.catalogClassification).kind;
+  const isFood = kind === "FOOD" || ((kind === "UNCLASSIFIED" || kind === "OTHER") && productTypeHint(product.category ?? "") === "food");
+  return isFood
+    ? { medicine: false, title: "Informações do rótulo", description: "Confira no rótulo os ingredientes, alergênicos, validade e orientações de conservação." }
+    : { medicine: false, title: "Cuidados com o produto", description: "Confira o modo de uso, a validade e os cuidados de conservação na embalagem." };
 }
 
 export function productPickupInformation(inventorySource: "PHARMACY" | "DISTRIBUTOR" | undefined, now: Date) {

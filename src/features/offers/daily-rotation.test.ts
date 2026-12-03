@@ -7,12 +7,12 @@ const item = (id: string, extra = {}) => ({ id, price: "20.00", promotionalPrice
 const pmc: PublicPmcReference = { amountCents: 3000, column: "PMC 20%", publishedOn: "2026-10-09", sourceUrl: "https://www.gov.br/anvisa", presentation: "Apresentação sintética", laboratory: "Laboratório sintético", registration: "123", rates: [] };
 const otc = { kind: "MEDICINE", medicineClass: "OTHER", ethical: false, otc: true };
 
-test("ofertas incluem promoção real e economia PMC elegível sem misturar bases", () => {
+test("ofertas usam somente promoção real, independentemente do PMC", () => {
   assert.equal(productOfferDiscount(item("manual")), 25);
   const medicine = item("pmc", { price: "20.00", promotionalPrice: null, pmcReference: pmc, catalogClassification: otc });
-  assert.equal(productOfferDiscount(medicine), 33);
-  assert.equal(isDiscountedOffer(medicine), true);
-  assert.equal(productOfferDiscount({ ...medicine, pmcReference: { ...pmc, amountCents: 1000 }, promotionalPrice: "15.00" }), null);
+  assert.equal(productOfferDiscount(medicine), null);
+  assert.equal(isDiscountedOffer(medicine), false);
+  assert.equal(productOfferDiscount({ ...medicine, pmcReference: { ...pmc, amountCents: 1000 }, promotionalPrice: "15.00" }), 25);
   assert.equal(productOfferDiscount({ ...medicine, requiresPrescription: true }), null);
   assert.equal(productOfferDiscount({ ...medicine, catalogClassification: { ...otc, otc: false } }), null);
 });

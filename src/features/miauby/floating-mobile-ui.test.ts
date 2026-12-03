@@ -291,6 +291,21 @@ test("atendimento mobile libera a compra, acompanha conteúdo tardio e mantém c
       await launcher.click();
       const openedChat = launcherPage.getByRole("dialog", { name: "Conversa com a Miauby", exact: true });
       await expect(openedChat).toBeVisible();
+      // Local fixture transport only: no POST leaves the browser.
+      await launcherPage.evaluate(`window.fetch=(url)=>Promise.resolve(new Response(JSON.stringify(url==="/api/auth/session"?window.currentSession:{message:"Apresentações sintéticas",products:[
+        {id:"available",name:"Produto sintético disponível",slug:"available",price:"12.34",promotionalPrice:null,imageUrl:null,requiresPrescription:false,isPopularPharmacy:false,availability:"AVAILABLE",availabilityNotice:""},
+        {id:"demand",name:"Produto sintético encomenda",slug:"demand",price:"23.45",promotionalPrice:null,imageUrl:null,requiresPrescription:false,isPopularPharmacy:false,availability:"ON_DEMAND",availabilityNotice:"Reconfirmar disponibilidade, preço e prazo com a equipe antes do atendimento."},
+        {id:"unavailable",name:"Produto sintético indisponível",slug:"unavailable",price:"34.56",promotionalPrice:null,imageUrl:null,requiresPrescription:false,isPopularPharmacy:false,availability:"UNAVAILABLE",availabilityNotice:"Indisponível no momento. Consulte a equipe."}
+      ]}),{status:200}));`);
+      await openedChat.getByRole("textbox").fill("Produto sintético");
+      await openedChat.getByRole("textbox").press("Enter");
+      await expect(openedChat).toContainText("Disponível na farmácia");
+      await expect(openedChat).toContainText("Sob encomenda");
+      await expect(openedChat).toContainText("Reconfirmar disponibilidade, preço e prazo");
+      const unavailableCard = openedChat.getByRole("link", { name: /Produto sintético indisponível/ });
+      await unavailableCard.scrollIntoViewIfNeeded();
+      await expect(unavailableCard).toContainText("Indisponível no momento");
+      assert.equal(await openedChat.evaluate(element => element.scrollWidth <= element.clientWidth), true, "Estados não causam overflow horizontal");
       await launcherPage.locator("#late-card-controls").evaluate(element => { element.style.bottom = "12px"; });
       await expect(openedChat).toBeVisible();
       await openedChat.getByRole("button", { name: "Fechar conversa", exact: true }).click();

@@ -45,7 +45,7 @@ import { productKitPricing } from "@/features/products/kit-pricing";
 import { requiresPurchaseAssistance } from "@/features/products/purchase-policy";
 import { supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog/commerce";
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
-import { ProductPmcBadge, ProductPmcPrice } from "@/components/site/product-pmc";
+import { ProductPmcPrice } from "@/components/site/product-pmc";
 
 export const dynamic = "force-dynamic";
 
@@ -259,11 +259,11 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 </div>
 
                 <div className="mt-4 rounded-xl bg-brand-soft/70 p-4 sm:mt-5 sm:rounded-2xl sm:p-5">
-                  {pmc ? <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><ProductPmcPrice reference={pmc} strike={pmcSavings !== null} />{pmcSavings !== null ? <ProductPmcBadge percent={pmcSavings} /> : null}</div> : null}
+                  {pmc ? <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><ProductPmcPrice reference={pmc} showReference={pmcSavings !== null} /></div> : null}
                   {hasPromotion ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-muted">De <del>{formatCurrency(normalPrice)}</del></span>
-                      <span className="rounded-full bg-brand px-2.5 py-1 text-xs font-bold text-white">−{discountPercentage}%</span>
+                      {!pmc || canDisplayPmcSavings(product) ? <span className="rounded-full bg-brand px-2.5 py-1 text-xs font-bold text-white">−{discountPercentage}%</span> : null}
                     </div>
                   ) : null}
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-2">

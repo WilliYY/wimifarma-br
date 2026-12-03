@@ -18,6 +18,9 @@ Na revisão de 12/11/2026, a ficha passou a separar concentração e contagem pa
 
 A revisão de 01/12/2026 distingue a marca Kit Kat da indicação de kit. A ficha só apresenta o produto como kit quando o nome traz uma indicação de conjunto separada da marca. A quantidade continua contando a embalagem comercial cadastrada.
 
+
+Na revisão de 03/12/2026, a ficha de alimentos passou a orientar a consultar no rótulo os ingredientes, alergênicos, validade e conservação. O texto genérico deixou de presumir que o produto deve ser aplicado em determinada área. A regra usa o tipo cadastrado, com a categoria legada como apoio apenas em cadastros sem tipo específico, e preserva a orientação de bula para medicamentos. Os dados de composição e identificação continuam vinculados à apresentação cadastrada.
+
 ## Orçamento público separado da aprovação de transporte
 
 No checkout, a opção de transportadora identifica pelo nome os itens do carrinho que exigem atendimento farmacêutico e mantém a orientação de falar com a equipe. A cotação automática atende até 20 unidades no pedido. Acima desse limite, a mensagem orienta combinar a embalagem e calcular o frete com a farmácia.

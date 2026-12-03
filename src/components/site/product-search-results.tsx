@@ -9,7 +9,7 @@ import { PrescriptionSearchDetails } from "./prescription-search-details";
 import { cn, formatCurrency } from "@/lib/utils";
 import { productDisplayName } from "@/features/products/display-name";
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
-import { ProductPmcBadge, ProductPmcPrice } from "./product-pmc";
+import { ProductPmcPrice } from "./product-pmc";
 
 type ProductSearchResultsProps = {
   activeId: string | null;
@@ -111,7 +111,7 @@ function ResultItem({
             ? item.activeIngredients.join(" + ")
             : [item.brand, item.category].filter(Boolean).join(" · ") || "Consulte os detalhes"}
         </span>
-        {pmc ? <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-muted"><ProductPmcPrice reference={pmc} strike={pmcSavings !== null} />{pmcSavings !== null ? <ProductPmcBadge percent={pmcSavings} /> : null}</span> : null}
+        {pmc ? <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[0.68rem] text-muted"><ProductPmcPrice reference={pmc} showReference={pmcSavings !== null} /></span> : null}
         <span className="mt-1 flex flex-wrap items-baseline gap-2">
           <strong className="font-body text-sm text-brand">
             {formatCurrency(currentPrice)}

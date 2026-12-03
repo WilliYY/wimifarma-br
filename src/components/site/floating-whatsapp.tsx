@@ -17,8 +17,11 @@ import type { FormEvent } from "react";
 import { siteConfig } from "@/lib/site";
 import type { Session } from "next-auth";
 import { claimMiaubyNotice, miaubyRouteTip, safeMiaubyFirstName } from "@/features/miauby/greetings";
+import { miaubyAvailabilityLabels, type MiaubyAvailability } from "@/features/miauby/catalog-availability";
 
 type MiaubyProduct = {
+  availability?: MiaubyAvailability;
+  availabilityNotice?: string;
   catalogClassification?: unknown;
   brand: string | null;
   category: string | null;
@@ -520,6 +523,8 @@ function FloatingMiauby({ viewer, active }: { viewer: MiaubyViewer; active: bool
                             <span className="mt-0.5 block text-xs font-bold text-brand">
                               {formatPrice(product.promotionalPrice || product.price)}
                             </span>
+                            {product.availability ? <span className="mt-0.5 block text-xs font-bold text-ink">{miaubyAvailabilityLabels[product.availability]}</span> : null}
+                            {product.availabilityNotice ? <span className="mt-0.5 block text-xs text-muted">{product.availabilityNotice}</span> : null}
                           </span>
                           <ExternalLink className="h-3.5 w-3.5 shrink-0 text-muted" />
                         </Link>

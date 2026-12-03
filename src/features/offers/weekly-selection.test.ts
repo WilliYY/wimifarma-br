@@ -52,3 +52,16 @@ test("encomenda sem prova vigente não participa mesmo com saldo de vitrine", ()
   assert.equal(hasCurrentOfferAvailability({ ...base, supplierOffers: [offer, { ...unconfirmedCheaperOffer, stockQuantity: 2 }] }, now), true);
   assert.equal(hasCurrentOfferAvailability({ ...base, inventorySource: "PHARMACY", stock: 2 }, now), true);
 });
+
+test("PMC isolado não é promoção e fica depois do desconto real da loja", () => {
+  const referenceOnly = { ...product("pmc-only"), catalogClassification: { kind: "MEDICINE", medicineClass: "OTHER", ethical: false, otc: true },
+    pmcReference: { amountCents: 10000, column: "PMC 20%", publishedOn: "2026-12-01", sourceUrl: "https://www.gov.br/anvisa", presentation: "Sintética", laboratory: "Sintético", registration: "123", rates: [] } };
+  const promotion = { ...product("promotion"), promotionalPrice: "19" };
+  const before = JSON.stringify([referenceOnly, promotion]);
+  assert.deepEqual(selectWeeklyOffers([referenceOnly, promotion], date).map(row => row.id), ["promotion", "pmc-only"]);
+  const referenceRows = Array.from({ length: 20 }, (_, index) => ({ ...referenceOnly, id: `pmc-${index}` }));
+  for (const observedAt of [date, new Date("2026-12-08T15:00:00Z")]) {
+    assert.equal(selectWeeklyOffers([...referenceRows, promotion], observedAt)[0].id, "promotion");
+  }
+  assert.equal(JSON.stringify([referenceOnly, promotion]), before);
+});

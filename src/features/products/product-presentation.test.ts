@@ -40,6 +40,19 @@ test("higiene recebe cuidados da embalagem; medicamentos preservam bula e orient
   assert.deepEqual(productPackagePresentation(medicine), { content: null, presentation: "20 comprimidos" });
 });
 
+test("alimentos usam orientações do rótulo e preservam a orientação de medicamento em caso de conflito", () => {
+  const chocolate = { ...soap, name: "Kit Kat Milk Chocolate Wafer Bar", category: "Chocolates", catalogClassification: null };
+  const classifiedFood = { ...chocolate, category: null, catalogClassification: { ...soap.catalogClassification, kind: "FOOD" } };
+  for (const food of [chocolate, classifiedFood]) {
+    const care = productCareInformation(food);
+    assert.equal(care.medicine, false);
+    assert.match(care.description, /ingredientes, alergênicos, validade/);
+    assert.doesNotMatch(care.description, /áreas indicadas|bula/);
+  }
+  assert.match(productCareInformation({ ...classifiedFood, requiresPrescription: true }).description, /bula/);
+  assert.doesNotMatch(productCareInformation({ ...chocolate, category: null, name: "Produto indefinido" }).description, /áreas indicadas/);
+});
+
 test("concentração em gramas e contagem da Dipirona são informações distintas", () => {
   const medicine = { ...soap, name: "Dipirona monoidratada 1 g 10 comprimidos Medley", category: "Medicamentos", catalogClassification: { kind: "MEDICINE", medicineClass: "GENERIC", ethical: false, otc: true } };
   assert.deepEqual(productPackagePresentation(medicine), { content: null, strength: "1 g", presentation: "10 comprimidos" });

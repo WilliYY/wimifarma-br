@@ -132,3 +132,9 @@ A pesquisa não encontrou autorização primária específica para equiparar est
 - Build Docker Linux aprovado, incluindo lint/TypeScript e 39 páginas estáticas. Ativado somente o app, com imagem anterior preservada em `wimifarma-br-app:pre-cards-5d1f208`. Container saudável, zero reinícios, revisão OCI igual ao código; imagem `sha256:b48b2bbd1eb07e595498f9b0ce379302f082c93e67bafb8cdaf43a800735d3e2`.
 - Conferência pública em Nivea, Dove, Kit Kat e medicamentos, em 1280 e 390 px: oito cenários sem transbordamento horizontal ou erro JavaScript, alinhamento da primeira linha e condições do selo conferidos. Capturas de Dove no desktop e medicamentos no celular inspecionadas. Endpoint de saúde HTTP 200. Nenhum produto adicionado ao carrinho, pedido, pagamento ou mensagem real.
 - A pendência do cashback medicinal permanece aberta conforme a seção específica acima; esta publicação contempla somente apresentação e condições gerais de entrega.
+
+## Correção OFF-02 — 03/12/2026
+
+O PMC elegível aparece como **PMC de referência**, com o valor sem riscado e sem selo percentual de promoção. O rótulo é visível no card, na busca e na ficha; o título auxiliar continua explicando que não é um preço anterior da loja. Os bloqueios anteriores para referências não elegíveis permanecem.
+
+O selo de desconto e a linha “De” usam exclusivamente a redução de `price` para `promotionalPrice`. Quando há também PMC, a referência permanece neutra e o selo promocional aparece uma única vez. Nenhum preço, PMC, desconto Pix ou valor do carrinho foi alterado. Os testes sintéticos cobrem cards comuns/compactos, busca, ficha e larguras de 320, 390 e 1280 px.

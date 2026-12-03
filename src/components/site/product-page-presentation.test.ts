@@ -63,8 +63,9 @@ test("product page keeps product, related cards and details without public revie
   assert.doesNotMatch(html, /id="avaliacoes"|#avaliacoes|data-review-form|Sem avaliações|Opinioes de clientes/);
   assert.doesNotMatch(html, /Cuidado de perto|Retirada gratuita|Pedido acompanhado|Duvidas pelo WhatsApp/);
   assert.doesNotMatch(html, /Sobre o PMC e a comparação de preços|Pedido confirmado pela equipe|O pagamento é combinado no atendimento/);
-  assert.match(html, /50% OFF/);
-  assert.match(html, /<s>R\$\s*20,00<\/s>/);
+  assert.doesNotMatch(html, /% OFF/);
+  assert.match(html, /PMC de referência/);
+  assert.doesNotMatch(html, /<s>|<del>/);
   for (const marker of ["data-gallery", "data-purchase-panel", "data-delivery", "data-related-cards", 'id="informacoes"']) assert.ok(html.includes(marker), marker);
   assert.ok(html.indexOf("data-purchase-panel") < html.indexOf('id="relacionados"'));
   assert.ok(html.indexOf('id="relacionados"') < html.indexOf("Explore este produto"));
@@ -75,6 +76,18 @@ test("product page keeps product, related cards and details without public revie
   const productData = data.find((item: { "@type": string }) => item["@type"] === "Product");
   assert.ok(productData);
   assert.equal(Object.hasOwn(productData, "aggregateRating"), false, "no hidden rating in product metadata");
+
+  Object.assign(product, { promotionalPrice: "8.00" });
+  const promotedHtml = renderToStaticMarkup(await loaded.exports.default({ params: Promise.resolve({ slug: product.slug }) }));
+  assert.match(promotedHtml, /PMC de referência/);
+  assert.equal((promotedHtml.match(/−20%/g) ?? []).length, 1);
+  assert.match(promotedHtml, /<del>R\$\s*10,00<\/del>/);
+  assert.doesNotMatch(promotedHtml, /% OFF|<s>|<del>R\$\s*20,00/);
+  Object.assign(product, { requiresPrescription: true, prescriptionType: "ORDINARY" });
+  const rxHtml = renderToStaticMarkup(await loaded.exports.default({ params: Promise.resolve({ slug: product.slug }) }));
+  assert.doesNotMatch(rxHtml, /% OFF|−20%|PMC de referência/);
+  assert.match(rxHtml, /R\$\s*8,00/);
+  Object.assign(product, { promotionalPrice: null, requiresPrescription: false, prescriptionType: "UNREVIEWED" });
 
   Object.assign(product, { name: "Sabonete Rexona Multivitaminas 84g", brand: "Rexona", category: "Higiene pessoal", activeIngredients: [], inventorySource: "DISTRIBUTOR", catalogClassification: { kind: "HYGIENE", medicineClass: "UNCLASSIFIED", ethical: false, otc: false }, pmcReference: null });
   const queryCalls: unknown[] = [];

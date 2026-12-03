@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { miaubyCatalogQuery, miaubyLocalAnswer, miaubyReplyProducts, miaubyRequestSchema, type MiaubyCatalogProduct } from "@/features/miauby/assistant";
 import { limitMiaubyRequest } from "@/features/miauby/request-limits";
-import { getSearchCatalog, type SearchCatalogSaleProduct } from "@/features/products/search-catalog";
+import { getSearchCatalog, type SearchCatalogProduct, type SearchCatalogSaleProduct } from "@/features/products/search-catalog";
 import { isConsultationIdentity } from "@/features/products/consultation-catalog";
 import { readJsonBody } from "@/lib/api";
+import { miaubyCatalogAvailability } from "@/features/miauby/catalog-availability";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -30,12 +31,14 @@ export async function POST(request: Request) {
   if (!query) return json({ message: "Qual é o nome do produto? Se souber, inclua a apresentação ou o EAN para eu consultar o preço certo.", products: [], source: "local" });
 
   try {
-    const result = await getSearchCatalog(query, { pageSize: 4, relatedLimit: 0 });
-    // The public DTO retains its stored price when a supplier offer expires.
-    // Never present that historical fallback as a current Miauby quote.
-    const pricedProducts = result.products.filter((product): product is SearchCatalogSaleProduct => !isConsultationIdentity(product))
+    const result = await getSearchCatalog(query, { pageSize: 4, relatedLimit: 0, miauby: true });
+    // Defense in depth: consultation identities and unavailable suppliers never
+    // become quotes, even if a future search adapter changes its filtering.
+    const candidates: SearchCatalogProduct[] = result.products;
+    const pricedProducts = candidates.filter((product): product is SearchCatalogSaleProduct => !isConsultationIdentity(product))
       .filter(product => product.inventorySource !== "DISTRIBUTOR" || product.availableForPurchase);
     const products: MiaubyCatalogProduct[] = pricedProducts.map(product => ({
+      ...miaubyCatalogAvailability(product),
       id: product.id, name: product.name, slug: product.slug, brand: product.brand,
       inventorySource: product.inventorySource, catalogClassification: product.catalogClassification,
       category: product.category, imageUrl: product.imageUrl, isPopularPharmacy: product.isPopularPharmacy,
@@ -44,8 +47,8 @@ export async function POST(request: Request) {
     }));
     return json({
       message: products.length
-        ? `${result.correctedQuery ? `Resultados aproximados para “${result.correctedQuery}”. ` : ""}Encontrei estas apresentações no catálogo da loja. Os preços estão nos produtos abaixo; confira a apresentação ao abrir o item.`
-        : result.products.length
+        ? `${result.correctedQuery ? `Resultados aproximados para “${result.correctedQuery}”. ` : ""}Encontrei estas apresentações no catálogo da loja. Confira a apresentação e a disponibilidade indicadas abaixo. Itens sob encomenda exigem reconfirmação de disponibilidade, preço e prazo.`
+        : result.products.length || result.hasUnquotedMatches
           ? "Não consegui confirmar um preço disponível para essa apresentação agora. Fale com a equipe pelo WhatsApp para conferir."
           : "Não encontrei essa apresentação no catálogo. Tente o nome, a marca ou o EAN do produto, ou fale com a equipe pelo WhatsApp.",
       products: miaubyReplyProducts(message, products),

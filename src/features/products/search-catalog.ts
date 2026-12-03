@@ -145,11 +145,12 @@ async function getCommercialSearchCatalog(query: string, { relatedLimit = 8 } = 
   return { now, products: orderedProducts, relatedProducts: related.sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0)) };
 }
 
-export async function getSearchCatalog(query: string, { page = 1, pageSize = SEARCH_PAGE_SIZE, relatedLimit = 8 } = {}) {
+export async function getSearchCatalog(query: string, { page = 1, pageSize = SEARCH_PAGE_SIZE, relatedLimit = 8, miauby = false } = {}) {
   const cleanQuery = query.trim();
   const plan = productSearchPlan(cleanQuery);
   if (cleanQuery.length < 2 || cleanQuery.length > 80 || plan.blocked || (!plan.patterns.length && !plan.dosePatterns.length && !plan.topics.length)) {
-    return { products: [], relatedProducts: [], discoveryProducts: [], count: 0, correctedQuery: null as string | null };
+    return { products: [], relatedProducts: [], discoveryProducts: [], count: 0, correctedQuery: null as string | null,
+      ...(miauby ? { hasUnquotedMatches: false } : {}) };
   }
   const [identities, initial] = await Promise.all([getPublicCatalogIdentities(), getCommercialSearchCatalog(cleanQuery, { relatedLimit })]);
   let commercial = initial;
@@ -170,7 +171,10 @@ export async function getSearchCatalog(query: string, { page = 1, pageSize = SEA
       }
     }
   }
-  const result = paginateConsultationCatalog(commercial.products, consultations, { page, pageSize, query: correctedQuery ?? cleanQuery });
+  // Miauby quotes only sale records. Filter the full canonical candidate set,
+  // preserving public ranking, before cutting the four-card page.
+  const candidates = miauby ? commercial.products.filter(product => product.inventorySource !== "DISTRIBUTOR" || product.availableForPurchase) : commercial.products;
+  const result = paginateConsultationCatalog(candidates, miauby ? [] : consultations, { page, pageSize, query: correctedQuery ?? cleanQuery });
   const visibleIds = result.products.filter(item => !isConsultationIdentity(item)).map(item => item.id);
   const visibleRows = visibleIds.length ? await getPrisma().product.findMany({ where: { status: "ACTIVE", id: { in: visibleIds } }, select: searchSelect }) : [];
   const hydrated = visibleRows.map(row => toSaleProduct(row, commercial.now));
@@ -212,7 +216,8 @@ export async function getSearchCatalog(query: string, { page = 1, pageSize = SEA
     const sales = new Map(saleRows.map(row => [row.id, toSaleProduct(row, commercial.now)]));
     discoveryProducts = options.flatMap<PublicCatalogIdentity | (typeof hydrated)[number]>(item => isConsultationIdentity(item) ? [item] : sales.has(item.id) ? [sales.get(item.id)!] : []);
   }
-  return { ...result, products, relatedProducts, discoveryProducts, correctedQuery };
+  return { ...result, products, relatedProducts, discoveryProducts, correctedQuery,
+    ...(miauby ? { hasUnquotedMatches: commercial.products.length > candidates.length || consultations.length > 0 } : {}) };
 }
 
 export type SearchCatalogProduct = Awaited<ReturnType<typeof getSearchCatalog>>["products"][number];

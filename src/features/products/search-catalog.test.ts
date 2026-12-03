@@ -13,6 +13,27 @@ function commercial(item: SearchCatalogProduct) {
   return item;
 }
 
+test("Miauby filtra antes de paginar e conserva a ordem da busca normal", async () => {
+  const rows = [
+    ...Array.from({ length: 4 }, (_, i) => product(`blocked-${i}`, { inventorySource: "DISTRIBUTOR", stock: 20, supplierOffers: [] })),
+    ...Array.from({ length: 6 }, (_, i) => product(`eligible-${i}`, { stock: 0 })),
+  ];
+  const identities: PublicCatalogIdentity[] = [{ kind: "CONSULTATION", id: "catalog:07891800002829", gtinCanonical: "07891800002829", ean: "7891800002829", name: "Losartana sintética", categoryName: "Medicamentos", categorySlug: "medicamentos", href: "/catalogo/item/7891800002829" }];
+  const service = await fixture({
+    $queryRaw: async () => rows.map(row => ({ id: row.id })),
+    product: { findMany: async ({ where }: { where: { id?: { in: string[] } } }) => rows.filter(row => !where.id || where.id.in.includes(row.id)) },
+  }, identities);
+  const normal = await service.getSearchCatalog("losartana", { relatedLimit: 0 });
+  const result = await service.getSearchCatalog("losartana", { pageSize: 4, relatedLimit: 0, miauby: true });
+  const expected = normal.products.filter(item => !isConsultationIdentity(item) && item.inventorySource !== "DISTRIBUTOR");
+  assert.equal(normal.count, 11);
+  assert.equal("hasUnquotedMatches" in normal, false, "a busca normal preserva seu DTO");
+  assert.equal(result.hasUnquotedMatches, true);
+  assert.equal(result.count, 6);
+  assert.deepEqual(Array.from(result.products, item => item.id), Array.from(expected.slice(0, 4), item => item.id));
+  assert.equal(result.products[0].id, "eligible-0", "o quinto candidato não desaparece atrás dos quatro inelegíveis");
+});
+
 test("preview truncado inclui outras apresentações da mesma losartana sem equivalência clínica ampliada", async () => {
   const rows = Array.from({ length: 8 }, (_, index) => product(`preview-${index}`, {
     name: `Losartana potássica 50 mg ${30 + index * 10} comprimidos revestidos`,

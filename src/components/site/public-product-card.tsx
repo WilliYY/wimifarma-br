@@ -9,8 +9,9 @@ import type { PublicProductSearchItem } from "@/features/products/public-search"
 import { formatCurrency } from "@/lib/utils";
 import { productDisplayName, productTitleBrand } from "@/features/products/display-name";
 import { productIngredientLabel } from "@/features/products/medicine-presentation";
+import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
 import { isDiscountedOffer, productOfferDiscount } from "@/features/offers/daily-rotation";
-import { ProductPmcBadge, ProductPmcPrice } from "./product-pmc";
+import { ProductPmcPrice } from "./product-pmc";
 import { CatalogShippingButton } from "./catalog-shipping-preview";
 import { diaperPackageUnitPrice } from "@/features/products/diaper-unit-price";
 import { productSaleUnitLabel } from "@/features/products/product-presentation";
@@ -37,9 +38,9 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
   const hasPromotion = Boolean(
     product.promotionalPrice && currentPrice < normalPrice,
   );
-  const discount = productOfferDiscount(product);
   const pmc = product.pmcReference;
-  const pmcSavings = pmc ? discount : null;
+  const discount = pmc && !canDisplayPmcSavings(product) ? null : productOfferDiscount(product);
+  const pmcSavings = pmc && canDisplayPmcSavings(product) ? pmcSavingsPercent(pmc.amountCents, Math.round(currentPrice * 100)) : null;
   const cartProduct = {
     supplierDemandAllowed: product.supplierDemandAllowed,
     inventorySource: product.inventorySource,
@@ -64,7 +65,7 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
     <ProductCardSurface key={imageKey} alternateImageUrl={alternateImageUrl} variant="medicine-rail" className="group relative flex h-full min-w-0 flex-col rounded-xl border border-line bg-white p-3 shadow-sm">
       <div data-product-badges className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <div className="flex flex-wrap items-center gap-1">
-          {pmcSavings !== null ? <ProductPmcBadge percent={pmcSavings} /> : discount !== null && !pmc ? <span className="rounded-md bg-brand px-2 py-1 text-xs font-black text-white">{discount}% OFF</span> : null}
+          {discount !== null ? <span className="rounded-md bg-brand px-2 py-1 text-xs font-black text-white">{discount}% OFF</span> : null}
           <ProductCashback compact product={product} unitPriceCents={cartProduct.unitPriceCents} />
         </div>
         {showShippingEstimate ? <CatalogShippingButton product={cartProduct} /> : null}
@@ -82,7 +83,8 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
       </div>
       <div className="mt-auto border-t border-line pt-2">
         <div role="group" aria-label="Preço do produto" className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          {pmc ? <span className="text-xs text-muted"><ProductPmcPrice reference={pmc} strike={pmcSavings !== null} /></span> : hasPromotion ? <span className="text-xs text-muted">De <s>{formatCurrency(normalPrice)}</s></span> : null}
+          {pmc && pmcSavings !== null ? <span className="basis-full text-xs text-muted"><ProductPmcPrice reference={pmc} showReference /></span> : null}
+          {hasPromotion ? <span className="text-xs text-muted">De <s>{formatCurrency(normalPrice)}</s></span> : null}
           <strong className="text-xl font-black leading-6 text-brand">{formatCurrency(cartProduct.unitPriceCents / 100)}</strong>
           <span className="text-xs leading-4 text-muted">{saleUnit ? `Para ${saleUnit.toLowerCase()}.` : "Para 1 unidade."}</span>
         </div>
@@ -96,7 +98,7 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
       className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-line bg-white shadow-[0_10px_28px_rgba(17,24,39,0.06)] transition duration-300 hover:-translate-y-1 hover:border-brand/35 hover:shadow-[0_18px_40px_rgba(17,24,39,0.11)] motion-reduce:transform-none"
     >
       <div data-product-badges className={`flex shrink-0 flex-wrap content-start items-start gap-1 px-2 pb-0.5 pt-1.5 ${showShippingEstimate ? "min-h-16 sm:min-h-10" : "min-h-9"}`}>
-        {pmcSavings !== null ? <ProductPmcBadge percent={pmcSavings} /> : discount !== null && !pmc ? (
+        {discount !== null ? (
           <span className="rounded-lg bg-brand px-2 py-1.5 text-[0.65rem] font-black leading-tight text-white shadow-sm">
             {discount}% OFF
           </span>
@@ -134,9 +136,10 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
         </span>
 
         <div className="mt-auto pt-2">
-          <div role="group" aria-label={diaperPrice ? `Preço do pacote com ${diaperPrice.quantity} fraldas` : "Preço do produto"} className="grid grid-rows-[0.75rem_1.5rem_1rem] gap-y-0.5 border-t border-line pt-2">
-            <span className="block min-w-0 text-[0.68rem] font-semibold leading-3 text-muted">
-              {pmc ? <ProductPmcPrice reference={pmc} strike={pmcSavings !== null} /> : hasPromotion ? <>De <s>{formatCurrency(normalPrice)}</s></> : null}
+          <div role="group" aria-label={diaperPrice ? `Preço do pacote com ${diaperPrice.quantity} fraldas` : "Preço do produto"} className="grid grid-rows-[minmax(0.75rem,auto)_1.5rem_1rem] gap-y-0.5 border-t border-line pt-2">
+            <span className="block min-w-0 text-[0.68rem] leading-4 text-muted">
+              {pmc ? <ProductPmcPrice reference={pmc} showReference={pmcSavings !== null} /> : null}
+              {hasPromotion ? <span className="block font-semibold leading-3">De <s>{formatCurrency(normalPrice)}</s></span> : null}
             </span>
             <div className="flex min-w-0 flex-wrap content-start items-baseline gap-x-1 gap-y-1">
               {hasPromotion && <span className="sr-only">Por</span>}
