@@ -271,13 +271,16 @@ test("cotação sem meta informa o estado atual e mantém o preço da modalidade
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("textbox", { name: "CEP", exact: true }).fill("80010-000");
     await dialog.getByRole("button", { name: "Consultar", exact: true }).click();
-    const highlight = dialog.getByRole("region", { name: "Frete grátis para o seu CEP", exact: true });
+    const highlight = dialog.getByRole("region", { name: "Frete para o seu CEP", exact: true });
+    await expect(highlight).toContainText("FRETE PARA O SEU CEP");
+    await expect(highlight).not.toContainText(/frete grátis/i);
     await expect(highlight).toContainText("Sem meta nesta cotação");
     await expect(highlight).toContainText("80010-000");
     await expect(highlight).not.toContainText("Confira a meta no carrinho");
     await expect(highlight.getByRole("progressbar")).toHaveCount(0);
     await expect(highlight).not.toContainText("Seu frete é grátis!");
     await expect(dialog.getByRole("listitem")).toContainText(/18,75/);
+    await capture(page, "cotacao-paga-sem-meta-390");
   });
 });
 

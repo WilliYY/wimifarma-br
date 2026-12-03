@@ -11,10 +11,9 @@ import { productDisplayName, productTitleBrand } from "@/features/products/displ
 import { productIngredientLabel } from "@/features/products/medicine-presentation";
 import { isDiscountedOffer, productOfferDiscount } from "@/features/offers/daily-rotation";
 import { ProductPmcBadge, ProductPmcPrice } from "./product-pmc";
-import { CatalogShippingBenefitBadge, CatalogShippingButton } from "./catalog-shipping-preview";
+import { CatalogShippingButton } from "./catalog-shipping-preview";
 import { diaperPackageUnitPrice } from "@/features/products/diaper-unit-price";
 import { productSaleUnitLabel } from "@/features/products/product-presentation";
-import { requiresPurchaseAssistance } from "@/features/products/purchase-policy";
 
 export type RelatedProductCardItem = PublicProductSearchItem & {
   inventorySource?: "PHARMACY" | "DISTRIBUTOR";
@@ -60,7 +59,6 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
   const diaperPrice = diaperPackageUnitPrice(product, cartProduct.unitPriceCents);
   const saleUnit = productSaleUnitLabel(product);
   const quantityUnit = saleUnit ?? (diaperPrice ? "1 pacote" : null);
-  const showShippingBenefit = showShippingEstimate && product.stock > 0 && !product.requiresPrescription && !product.isPopularPharmacy && !requiresPurchaseAssistance(cartProduct);
 
   if (compact) return (
     <ProductCardSurface key={imageKey} alternateImageUrl={alternateImageUrl} variant="medicine-rail" className="group relative flex h-full min-w-0 flex-col rounded-xl border border-line bg-white p-3 shadow-sm">
@@ -69,7 +67,7 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
           {pmcSavings !== null ? <ProductPmcBadge percent={pmcSavings} /> : discount !== null && !pmc ? <span className="rounded-md bg-brand px-2 py-1 text-xs font-black text-white">{discount}% OFF</span> : null}
           <ProductCashback compact product={product} unitPriceCents={cartProduct.unitPriceCents} />
         </div>
-        {showShippingEstimate ? <CatalogShippingButton product={cartProduct} variant={showShippingBenefit ? "benefit-badge" : "default"} /> : null}
+        {showShippingEstimate ? <CatalogShippingButton product={cartProduct} /> : null}
       </div>
       <div className="flex min-w-0 items-center gap-3 py-1">
         <div data-product-photo className="flex h-20 w-20 shrink-0 items-center justify-center bg-white">
@@ -104,7 +102,6 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
           </span>
         ) : null}
         {weeklyOffer && !isDiscountedOffer(product) ? <span className="rounded-md bg-surface-subtle px-2 py-1.5 text-[0.65rem] font-bold leading-tight text-ink">Preço atual</span> : null}
-        {showShippingBenefit ? <CatalogShippingBenefitBadge /> : null}
       </div>
       <div
         data-product-photo

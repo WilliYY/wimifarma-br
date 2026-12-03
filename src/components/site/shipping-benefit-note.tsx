@@ -32,13 +32,13 @@ export function ShippingFreeProgress({ options, postalCode, localCity }: {
   const message = localCity ? `Entrega grátis em ${localCity}` : free ? "Seu frete é grátis!" : progress !== null ? `Faltam ${formatCurrency(remaining! / 100)}` : "Sem meta nesta cotação";
   const service = localCity || (selected ? `${selected.carrier} · ${selected.service}` : undefined);
 
-  return <section aria-label="Frete grátis para o seu CEP" className="shipping-goal-highlight relative mb-4 overflow-hidden rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
+  return <section aria-label={progress !== null ? "Frete grátis para o seu CEP" : "Frete para o seu CEP"} className="shipping-goal-highlight relative mb-4 overflow-hidden rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm">
     <div className="relative flex items-start gap-3">
       <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
         {free ? <Check className="size-5" /> : <Truck className="size-5" />}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-black tracking-[0.12em] text-emerald-700">FRETE GRÁTIS</p>
+        <p className="text-[10px] font-black tracking-[0.12em] text-emerald-700">{progress !== null ? "FRETE GRÁTIS" : "FRETE PARA O SEU CEP"}</p>
         <h3 className="mt-1 text-lg font-black leading-tight tracking-tight text-emerald-950">{message}</h3>
         <p className="mt-1 text-xs leading-5 text-emerald-800">
           {progress !== null ? `${free ? "Disponível" : "Para chegar lá"} no CEP ${formatPostalCode(postalCode)}` : `CEP ${formatPostalCode(postalCode)}`}

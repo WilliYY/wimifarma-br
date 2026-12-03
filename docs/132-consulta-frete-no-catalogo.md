@@ -2,6 +2,14 @@
 
 Ampliação de 02/11: a consulta também passa a cobrir as vitrines da home e os produtos relacionados, preservando API e elegibilidade. Contrato e verificação em [140](140-frete-nas-vitrines-e-relacionados.md).
 
+## Texto antes da cotação e resultado sem meta — 03/12/2026
+
+Os cartões de catálogo, ofertas, busca, vitrines, relacionados e fileiras compactas usam **Ver frete** antes da consulta por CEP. Estoque e permissão de compra não comprovam gratuidade: o selo genérico `Frete grátis*` foi removido, inclusive do nome acessível e da explicação do botão. O atalho existente continua disponível nos cartões com consulta de frete, sem alterar a política comercial do produto.
+
+Depois da resposta, uma cotação paga sem meta calculável mostra **Frete para o seu CEP** e **Sem meta nesta cotação**, com o CEP e as tarifas recebidas, sem barra de progresso ou anúncio de gratuidade. Meta calculável, progresso, entrega local gratuita e gratuidade confirmada conservam seus destaques e valores da resposta atual. Abrir a consulta não cria pedido nem habilita transporte.
+
+Validação local: regressões reproduziram o selo antecipado na fixture da home e o destaque de gratuidade indevido na cotação paga sem meta. Após a correção, passaram 30 testes de cartões, vitrines, fileiras, relacionados e simulador, incluindo larguras de 320, 390 e 1.440 px, tarifa paga, metas e gratuidade confirmada. Essa validação não comprova publicação ou cotação real em produção.
+
 ## Comportamento — 01/11/2026
 
 Catálogo, ofertas e página de busca passam a oferecer **Ver frete** nos cartões comerciais. A ação abre uma janela compartilhada, sem navegar ao detalhe, adicionar ao carrinho ou alterar estoque. A simulação considera exatamente uma unidade do produto escolhido e reutiliza `DeliveryEstimator` e `/api/fretes/cotacao`.

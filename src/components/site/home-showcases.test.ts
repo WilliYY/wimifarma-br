@@ -125,8 +125,10 @@ test("home ordena as duas fileiras MIP antes das marcas e mantém vitrines, carr
       const productId = (await card.getByRole("link").getAttribute("href"))!.split("/").at(-1);
       const opener = card.getByRole("button", { name: /^Ver frete de / });
       await expect(opener).toHaveCount(1);
-      await expect(card.getByText("Frete grátis*", { exact: true })).toHaveCount(1);
-      await expect(opener).toHaveAccessibleDescription(/CEP, pedido e modalidade elegíveis/);
+      await expect(opener).toHaveText("Ver frete");
+      await expect(card.getByText(/Frete grátis/)).toHaveCount(0);
+      await expect(opener).not.toHaveAccessibleName(/grátis/);
+      await expect(opener).toHaveAccessibleDescription(/Valores e benefícios dependem do CEP, pedido e modalidade/);
       await opener.click();
       await expect(page.getByRole("dialog", { name: "Frete e prazo" })).toHaveCount(1);
       const cep = page.getByRole("textbox", { name: "CEP", exact: true });
