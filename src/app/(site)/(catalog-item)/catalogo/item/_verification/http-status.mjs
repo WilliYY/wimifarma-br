@@ -61,7 +61,8 @@ async function probe(mode, source) {
     const segment = mode === 'isolated' ? 'app/(site)/(catalog-item)/catalogo/item/[ean]' : 'app/(site)/catalogo/item/[ean]';
     await put(segment + '/page.jsx', (await transform(source, { loader: 'tsx', jsx: 'automatic', target: 'es2022' })).code);
     await put(segment + '/_fixture-components.jsx', `export function ProductImagePlaceholder(){return <span data-placeholder/>}export function MessageCircle(){return null}`);
-    await put(segment + '/_fixture-whatsapp.js', `export const buildWhatsAppUrl=()=> 'https://example.invalid/consultar';`);
+    await put(segment + '/_fixture-whatsapp.js', `export const buildWhatsAppUrl=(message)=> 'https://example.invalid/consultar?text='+encodeURIComponent(message);`);
+    await put(segment + '/_fixture-site.js', `export const pharmacyLegalDetails={openingHours:'Todos os dias, das 7h30 às 18h30, inclusive domingos e feriados.'};`);
     await put(segment + '/_fixture-public.js', `export async function getPublicCatalogIdentityByGtin(ean){await new Promise(r=>setTimeout(r,150));return ean===${JSON.stringify(PUBLIC_EAN)}?{kind:'CONSULTATION',id:'catalog:07891234567895',gtinCanonical:'07891234567895',ean:${JSON.stringify(PUBLIC_EAN)},name:'Produto público sintético',categoryName:'Higiene',href:'/catalogo/item/${PUBLIC_EAN}'}:null}`);
     await put('server.cjs', `const http=require('node:http');const{createRequire}=require('node:module');const requireRepo=createRequire(${JSON.stringify(path.join(repo, 'package.json'))});const next=requireRepo('next');let handler;const server=http.createServer((req,res)=>handler?handler(req,res):res.end('starting'));server.listen(0,'127.0.0.1',async()=>{try{const app=next({dev:true,dir:__dirname,hostname:'127.0.0.1',port:server.address().port});await app.prepare();handler=app.getRequestHandler();process.on('message',async message=>{if(message==='stop'){server.closeIdleConnections();await new Promise(r=>server.close(r));await app.close();process.exit(0)}});process.send({ready:true,port:server.address().port})}catch(error){console.error(error);process.exit(1)}});`);
     child = fork(path.join(fixture, 'server.cjs'), [], { cwd: fixture, execArgv: [], windowsHide: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], env: { ...process.env, NODE_ENV: 'development', NEXT_TELEMETRY_DISABLED: '1', NODE_PATH: modules } });
@@ -80,6 +81,8 @@ async function probe(mode, source) {
       const html = await response.text();
       if(response.status >= 500) throw new Error('Framework fixture HTTP ' + response.status + ': ' + html.replace(/<[^>]*>/g, ' ').slice(-4000));
       samples.push({ pathname, status: response.status, noindex: /<meta\b[^>]*name="robots"[^>]*content="noindex"/i.test(html), notFoundMarker: html.includes('NEXT_HTTP_ERROR_FALLBACK;404'), canonical: /<link\b[^>]*rel="canonical"[^>]*href="([^"]+)"/i.exec(html)?.[1] ?? null,
+        pickupMessage: /<a\b[^>]*href="(https:\/\/example\.invalid\/consultar\?text=[^"]+)"[^>]*>Consultar retirada pelo WhatsApp<\/a>/.exec(html)?.[1] ?? null,
+        pickupHours: html.includes('Todos os dias, das 7h30 às 18h30'),
         publicArticle: html.includes('Produto público sintético'), header: html.includes('data-site-header'), footer: html.includes('data-site-footer'), catalogIndex: html.includes('data-catalog-index'), catalogLoading: html.includes('data-catalog-loading'), buys: />(Comprar|Adicionar)</.test(html) });
     }
     console.log(JSON.stringify({ mode, samples }));
@@ -96,12 +99,16 @@ async function probe(mode, source) {
 
 (async () => {
   let source = await fs.readFile(path.join(repo, sourceRoute[0]), 'utf8');
-  source = source.replace('"lucide-react"', '"./_fixture-components.jsx"').replace('"@/components/site/product-image-placeholder"', '"./_fixture-components.jsx"').replace('"@/features/catalog-identities/public-query"', '"./_fixture-public.js"').replace('"@/lib/whatsapp"', '"./_fixture-whatsapp.js"');
+  source = source.replace('"lucide-react"', '"./_fixture-components.jsx"').replace('"@/components/site/product-image-placeholder"', '"./_fixture-components.jsx"').replace('"@/features/catalog-identities/public-query"', '"./_fixture-public.js"').replace('"@/lib/whatsapp"', '"./_fixture-whatsapp.js"').replace('"@/lib/site"', '"./_fixture-site.js"');
   const modes = process.argv.includes('--compare-baseline') ? ['inherited', 'isolated'] : [sourceMode];
   for (const mode of modes) report.modes.push(await probe(mode, source));
   for (const mode of report.modes) {
     const [publicItem, missingItem, missingProduct, catalog] = mode.samples;
     assert.equal(publicItem.status, 200); assert.equal(publicItem.noindex, false); assert.equal(publicItem.publicArticle, true); assert.equal(publicItem.header && publicItem.footer, true); assert.equal(publicItem.buys, false);
+    assert.equal(publicItem.pickupHours, true);
+    assert.equal(new URL(publicItem.pickupMessage).searchParams.get('text'),
+      'Olá! Gostaria de confirmar o preço e a disponibilidade para retirada em Ivaté de Produto público sintético, EAN ' + PUBLIC_EAN + '.');
+    assert.equal(missingItem.pickupMessage, null);
     assert.equal(new URL(publicItem.canonical).pathname, '/catalogo/item/' + PUBLIC_EAN);
     assert.equal(missingItem.status, mode.mode === 'inherited' ? 200 : 404); assert.equal(missingItem.noindex, true); assert.equal(missingItem.notFoundMarker, true); assert.equal(missingItem.publicArticle, false); assert.equal(missingItem.canonical, null);
     assert.equal(missingProduct.status, 404); assert.equal(missingProduct.noindex, true);

@@ -1,5 +1,9 @@
 # HTTP e SEO das fichas de consulta — 30/11/2026
 
+## Consulta de retirada em Ivaté — 04/12/2026
+
+As fichas públicas indicam a retirada presencial em Ivaté–PR. O botão abre o WhatsApp da farmácia com nome e EAN do produto e um pedido de confirmação do preço e da disponibilidade. O horário vem da mesma configuração usada no site. A ficha continua sem carrinho, pagamento ou promessa de estoque e os critérios de visibilidade permanecem no leitor público.
+
 ## Problema e evidência
 
 Dois GETs comuns, sem cookies, repetidos em produção em 30/11 às 12h08 de Brasília confirmaram que uma identidade privada conhecida e um GTIN sintético ausente retornavam HTTP 200 com `NEXT_HTTP_ERROR_FALLBACK;404` e `robots=noindex`. Não havia artigo de produto, canonical ou conteúdo da ficha. Um produto de consulta público retornou 200 e canonical correto; um slug comercial inexistente retornou 404. Portanto, o HTTP 200 isolado não comprovava publicação ou vazamento de identidade.
