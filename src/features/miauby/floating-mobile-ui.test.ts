@@ -300,7 +300,7 @@ test("atendimento mobile libera a compra, acompanha conteúdo tardio e mantém c
       await openedChat.getByRole("textbox").fill("Produto sintético");
       await openedChat.getByRole("textbox").press("Enter");
       await expect(openedChat).toContainText("Disponível na farmácia");
-      await expect(openedChat).toContainText("Sob encomenda");
+      await expect(openedChat).toContainText("Disponibilidade a confirmar");
       await expect(openedChat).toContainText("Reconfirmar disponibilidade, preço e prazo");
       const unavailableCard = openedChat.getByRole("link", { name: /Produto sintético indisponível/ });
       await unavailableCard.scrollIntoViewIfNeeded();

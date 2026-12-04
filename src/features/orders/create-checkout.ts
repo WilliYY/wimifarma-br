@@ -16,14 +16,15 @@ import { queueCommerceOrder } from "@/features/miauby/commerce-service";
 import { orderEmailProductSelect, queueOrderReceivedEmail } from "@/features/communications/order-email-events";
 import { requiresPrescriptionReview } from "@/features/products/purchase-policy";
 import { checkoutPaymentConnections, resolveCheckoutPayment } from "@/features/payments/routing";
-import { resolveSupplierOffer, supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog/commerce";
-import { reserveSupplierInventory } from "@/features/supplier-catalog/inventory";
+import { resolvePickupConfirmationOffer, resolveSupplierOffer, supplierOfferInclude, toPickupSaleProduct } from "@/features/supplier-catalog/commerce";
+import { reserveSupplierInventory, validateUnreservedPickupOffer } from "@/features/supplier-catalog/inventory";
 import { getSupplierPreparationEstimate } from "@/features/supplier-catalog/preparation";
 import { prescriptionCartFingerprint, validatePrescriptionAttachment, PrescriptionError } from "./prescription-upload";
 import { ensureClubMembership } from "@/features/club/membership";
 
 const orderResultSelect = {
   id: true,
+  pickupRequiresConfirmation: true,
   preparationReadyAt: true, preparationDays: true,
   requiresPrescriptionReview: true,
   cashbackEarnedCents: true, cashbackState: true, cashbackRedeemedCents: true,
@@ -84,11 +85,20 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
     const attachment = await tx.prescriptionUpload.findUnique({ where: { id: input.prescriptionUploadId }, select: { customerId: true, orderId: true, expiresAt: true, cartFingerprint: true, submissionId: true } });
     validatePrescriptionAttachment(attachment, customer!.id, prescriptionCartFingerprint(products, input.items), requestId!);
   }
-  const prepared = prepareCheckoutOrder(products.map(p => toSaleProduct(p)), input.items);
+  const now = Date.now();
+  const saleProducts = products.map(product => toPickupSaleProduct(product, now));
+  const confirmationProducts = new Set(saleProducts.filter(product => product.pickupRequiresConfirmation).map(product => product.id));
+  const pickupRequiresConfirmation = confirmationProducts.size > 0;
+  if (pickupRequiresConfirmation && (input.fulfillmentMethod !== "PICKUP" ||
+    (input.paymentMethod !== "CASH" && input.paymentMethod !== "CARD_ON_DELIVERY") ||
+    input.cashbackRedeemCents > 0 || coins > 0 || credit > 0)) {
+    throw new PaymentError("Selecione retirada com confirmação da farmácia e pagamento na loja, sem usar saldos.", 422);
+  }
+  const prepared = prepareCheckoutOrder(saleProducts, input.items);
   if (!prepared.ok) throw new CashbackRuleError(prepared.message, prepared.code === "NOT_FOUND" ? 404 : 409, prepared.code);
   const hasSupplierItems = products.some(p => p.inventorySource === "DISTRIBUTOR");
   if (isTest && hasSupplierItems) throw new PaymentError("Na homologação use produtos locais sintéticos, sem comprometer cotas de distribuidores.", 422);
-  const preparation = hasSupplierItems ? getSupplierPreparationEstimate(new Date()) : null;
+  const preparation = hasSupplierItems && !pickupRequiresConfirmation ? getSupplierPreparationEstimate(new Date(now)) : null;
   const shippingQuote = await validateOrderShipping(tx, input);
   const carrierPriceCents = shippingQuote?.priceCents ?? prepared.deliveryFeeCents;
   const deliveryFeeCents = shippingQuote?.benefit?.customerPriceCents ?? carrierPriceCents;
@@ -119,7 +129,8 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
       + (extraCentUnits > 0 ? productCashbackCents(product, paidUnitCents + 1, extraCentUnits) : 0) : 0;
     const earnedPoints = membership?.active ? productWimicoinsPoints(product, paidUnitCents, baseUnits)
       + (extraCentUnits > 0 ? productWimicoinsPoints(product, paidUnitCents + 1, extraCentUnits) : 0) : 0;
-    const supplier = product.inventorySource === "DISTRIBUTOR" ? resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, item.quantity) : null;
+    const supplier = confirmationProducts.has(product.id) ? resolvePickupConfirmationOffer(product, item.quantity, now)
+      : product.inventorySource === "DISTRIBUTOR" ? resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, item.quantity, now) : null;
     if (product.inventorySource === "DISTRIBUTOR" && !supplier) throw new PaymentError("A disponibilidade do distribuidor mudou. Revise o carrinho.", 409);
     return { ...item, supplierDemandAllowed: product.inventorySource === "DISTRIBUTOR", inventorySource: product.inventorySource ?? "PHARMACY", supplierOfferId: supplier?.id, supplierCode: supplier?.supplier,
       cashbackDiscountCents: discounts[index].cashbackDiscountCents, wimicoinsDiscountPoints: discounts[index].wimicoinsDiscountPoints,
@@ -146,7 +157,7 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
     checkoutRequestId: requestId, checkoutRequestHash: hash,
     addressNumber: address?.number, city: address?.city, complement: address?.complement,
     customerEmail: input.customer.email, customerId: customer?.id, customerName: input.customer.name, customerPhone: input.customer.phone,
-    deliveryFeeCents, fulfillmentMethod: input.fulfillmentMethod,
+    deliveryFeeCents, fulfillmentMethod: input.fulfillmentMethod, pickupRequiresConfirmation,
     ...(shippingQuote ? { shippingQuote: { ...shippingQuote, customerPriceCents: deliveryFeeCents, freeShipping: deliveryFeeCents === 0 } } : {}),
     items: { create: items }, neighborhood: address?.neighborhood, notes: input.notes,
     number: createOrderNumber(), paymentMethod: input.paymentMethod, postalCode: address?.postalCode,
@@ -167,7 +178,14 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
   if (credit > 0 && customer) await reserveStoreCredit(tx, { customerId: customer.id, orderId: order.id, number: order.number, cents: credit });
   if (hasSupplierItems) {
     const supplierItems = await tx.orderItem.findMany({ where: { orderId: order.id, inventorySource: "DISTRIBUTOR" }, orderBy: [{ supplierOfferId: "asc" }, { id: "asc" }] });
-    for (const item of supplierItems) await reserveSupplierInventory(tx, item, products.find(product => product.id === item.productId));
+    for (const item of supplierItems) {
+      const product = products.find(product => product.id === item.productId);
+      if (pickupRequiresConfirmation) {
+        await validateUnreservedPickupOffer(tx, item, product, Boolean(item.productId && confirmationProducts.has(item.productId)));
+      } else {
+        await reserveSupplierInventory(tx, item, product);
+      }
+    }
   }
   if (selected) await tx.auditLog.create({ data: { action: "PAYMENT_ROUTE_SELECTED", entity: "Order", entityId: order.id,
     metadata: { ...selected.route, integrationRevision: selected.integration.revision, method: onlineMethod, amountCents: totalCents } } });

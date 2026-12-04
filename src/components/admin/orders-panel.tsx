@@ -52,6 +52,7 @@ export type AdminOrderRecord = {
   customerPhone: string;
   customerEmail: string | null;
   fulfillmentMethod: FulfillmentMethod;
+  pickupRequiresConfirmation?: boolean;
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
   status: OrderStatus;
@@ -281,7 +282,7 @@ function OrderRow(props: Parameters<typeof OrderCard>[0] & { focused: boolean })
       <span className="min-w-0"><span role="heading" aria-level={2} className="block break-all text-sm font-black text-ink">{order.number}</span><span className="mt-1 block text-xs font-medium text-muted">{dateTime.format(new Date(order.createdAt))}</span></span>
       <span className="col-span-2 row-start-2 min-w-0 sm:col-span-1 sm:row-auto"><span className="block truncate text-sm font-bold text-ink">{order.customerName}</span><span className="mt-0.5 block truncate text-xs text-muted">{units} un. · {sources.slice(0, 2).join(" / ")}{sources.length > 2 ? ` +${sources.length - 2}` : ""}</span></span>
       <span className="col-span-2 flex min-w-0 flex-wrap gap-1 sm:col-span-1 sm:flex-col sm:items-start"><span className="admin-order-status rounded-md px-2 py-1 text-xs font-bold">{order.status === "READY" ? order.fulfillmentMethod === "PICKUP" ? "Pronto para retirada" : "Pronto para envio" : statusLabels[order.status]}</span><span data-paid={order.paymentStatus === "PAID" && (!online || online.status === "PAID")} className="admin-order-payment-status rounded-md px-2 py-1 text-xs font-semibold">{online ? onlineStatusLabels[online.status] ?? online.status : `Pagamento ${paymentStatusLabels[order.paymentStatus].toLowerCase()}`}</span>{attention && <span className="admin-order-warning rounded-md px-2 py-1 text-xs font-bold">{attention}</span>}</span>
-      <span className="col-start-2 row-start-1 text-right sm:col-start-auto sm:row-auto"><strong className="block whitespace-nowrap text-base font-black tabular-nums text-ink">{currency.format(order.totalCents / 100)}</strong><span className="mt-1 block text-xs font-semibold text-muted">{order.fulfillmentMethod === "PICKUP" ? "Retirada" : "Entrega"}</span></span>
+      <span className="col-start-2 row-start-1 text-right sm:col-start-auto sm:row-auto"><strong className="block whitespace-nowrap text-base font-black tabular-nums text-ink">{currency.format(order.totalCents / 100)}</strong><span className="mt-1 block text-xs font-semibold text-muted">{order.fulfillmentMethod === "PICKUP" ? order.status === "PENDING" && order.pickupRequiresConfirmation ? "Retirada a confirmar" : "Retirada" : "Entrega"}</span></span>
       <ChevronDown aria-hidden="true" className={`hidden h-4 w-4 text-muted transition-transform sm:block ${expanded ? "rotate-180" : ""}`} />
       <span className="col-span-2 text-xs font-bold text-brand sm:hidden">{expanded ? "Recolher detalhes" : "Ver itens e detalhes"}</span>
     </button>
@@ -312,6 +313,7 @@ function OrderCard({ order, onUpdate, updating, canManageCredits }: { order: Adm
       <ol aria-label="Etapas do pedido" className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">{steps.map((step, index) => <li aria-current={step.state === "current" ? "step" : undefined} data-step-state={step.state} className="admin-order-step flex min-h-11 min-w-0 items-center gap-2 rounded-lg border px-3 py-2 text-xs font-bold sm:flex-1" key={step.status}><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-xs">{step.state === "done" ? <Check aria-hidden="true" className="h-3 w-3" /> : index + 1}</span><span>{step.label}</span></li>)}</ol>
     </section>
     <OrderShippingSummary quote={order.shippingQuote} />
+    {order.fulfillmentMethod === "PICKUP" && order.status === "PENDING" && order.pickupRequiresConfirmation && <p role="note" aria-label="Retirada a confirmar" className="mx-5 mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 sm:mx-7">Confirme a disponibilidade dos itens e o valor com o cliente antes de avançar.</p>}
     {order.preparationReadyAt && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><strong>Pedido com itens de distribuidor.</strong> Previsão de preparo: {new Date(order.preparationReadyAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" })}. Providencie a compra e conferência antes de liberar a retirada ou o envio.</p>}
     {online?.environment === "test" && <p className="admin-order-warning mx-5 mt-5 rounded-xl px-4 py-3 text-sm font-bold sm:mx-7">HOMOLOGAÇÃO — não separar nem entregar</p>}
     {online && ["UNKNOWN", "SUBMITTING"].includes(online.status) && <p className="mx-5 mt-5 rounded-xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 sm:mx-7">Confirmação pendente. Não cobre novamente nem libere o estoque sem conferir a tentativa no Mercado Pago.</p>}

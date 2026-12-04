@@ -4,7 +4,7 @@ import { getPrisma } from "@/lib/prisma";
 import { getPublicCatalogIdentities } from "@/features/catalog-identities/public-query";
 import { consultationSearchRecord, isConsultationIdentity, mergeConsultationCatalog, searchConsultationCatalog } from "./consultation-catalog";
 import { categorySlug } from "@/lib/seo";
-import { supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog/commerce";
+import { supplierOfferInclude, toPickupSaleProduct } from "@/features/supplier-catalog/commerce";
 import { isExplicitInfantCare, type CatalogGroup } from "./home-shortcuts";
 import { catalogGroupNames, catalogSections, matchesCatalogSection, sortCatalogProducts, type CatalogSort } from "./catalog-navigation";
 import { buildProductSearchText, rankProductsForQuery } from "./public-search";
@@ -145,7 +145,10 @@ async function readStorefrontPage(options: StorefrontOptions, snapshot?: Storefr
 async function hydrateStorefrontPage(products: { id: string }[], now: number, reader?: StorefrontReader) {
   if (!products.length) return [];
   const rows = await (reader ?? getPrisma()).product.findMany({ where: { status: "ACTIVE", id: { in: products.map(item => item.id) } }, select: storefrontSelect });
-  const byId = new Map(rows.map(row => [row.id, toSaleProduct(row, now)]));
+  const byId = new Map(rows.map(row => {
+    const product = toPickupSaleProduct(row, now);
+    return [row.id, product.pickupRequiresConfirmation ? { ...product, stock: 0, purchaseLimit: 0 } : product] as const;
+  }));
   return products.flatMap(item => { const row = byId.get(item.id); return row ? [row] : []; });
 }
 

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { toSaleProduct } from "@/features/supplier-catalog/commerce";
-import { miaubyCatalogAvailability } from "./catalog-availability";
+import { miaubyAvailabilityLabels, miaubyCatalogAvailability } from "./catalog-availability";
+
+test("rótulo do fornecedor orienta a confirmação pela equipe", () => {
+  assert.equal(miaubyAvailabilityLabels.ON_DEMAND, "Disponibilidade a confirmar");
+  assert.doesNotMatch(miaubyAvailabilityLabels.ON_DEMAND, /sob encomenda/i);
+});
 
 test("oferta histórica aceita pela política de demanda nunca é estoque imediato na Miauby", () => {
   const now = Date.parse("2026-12-03T12:00:00Z");

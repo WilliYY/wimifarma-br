@@ -76,3 +76,61 @@ test("demand review notice is ADMIN-only, uses the stored flag and never blocks 
     }
   } finally { await browser.close(); }
 });
+
+test("retirada a confirmar orienta ADMIN e equipe e mantém a confirmação manual existente", { timeout: 90000 }, async () => {
+  const script = (await bundle).outputFiles[0].text;
+  const browser = await chromium.launch();
+  try {
+    for (const scenario of ["admin", "staff", "ordinary", "delivery", "confirmed"] as const) {
+      let order = { ...orderFixture(), pickupRequiresConfirmation: true };
+      if (scenario === "ordinary") order.pickupRequiresConfirmation = false;
+      if (scenario === "delivery") order.fulfillmentMethod = "DELIVERY";
+      if (scenario === "confirmed") order.status = "CONFIRMED";
+      const before = structuredClone(order);
+      const requests: unknown[] = [];
+      const errors: string[] = [];
+      const page = await browser.newPage({ viewport: { width: scenario === "staff" ? 390 : 1440, height: 1000 } });
+      page.on("pageerror", error => errors.push(error.message));
+      await page.route("**/*", route => {
+        const request = route.request(), url = new URL(request.url());
+        if (url.hostname !== "127.0.0.1") { errors.push("Unexpected external request"); return route.abort(); }
+        if (request.method() === "PATCH" && url.pathname === `/api/pedidos/${order.id}`) {
+          const body = request.postDataJSON();
+          requests.push(body);
+          order = { ...order, status: body.status };
+          return route.fulfill({ json: { data: order } });
+        }
+        if (request.method() !== "GET" || url.pathname !== "/") { errors.push("Unexpected API request"); return route.abort(); }
+        return route.fulfill({ contentType: "text/html", body: '<html lang="pt-BR"><div id="root"></div></html>' });
+      });
+      await page.goto("http://127.0.0.1:3208");
+      await page.evaluate(value => Reflect.set(window, "fixture", value), { order, admin: scenario === "admin" });
+      await page.addScriptTag({ content: script });
+      const row = page.locator(`article[data-order-id="${order.id}"]`);
+      const awaitingConfirmation = scenario === "admin" || scenario === "staff";
+      if (awaitingConfirmation) await expect(row).toContainText("Retirada a confirmar");
+      else await expect(row).not.toContainText("Retirada a confirmar");
+      await page.getByRole("button", { name: `Ver detalhes do pedido ${order.number}`, exact: true }).click();
+      const notice = page.getByRole("note", { name: "Retirada a confirmar", exact: true });
+      assert.deepEqual(requests, []);
+      if (awaitingConfirmation) {
+        await expect(notice).toContainText("Confirme a disponibilidade dos itens e o valor com o cliente antes de avançar.");
+        const confirm = page.getByRole("button", { name: "Confirmar disponibilidade para retirada", exact: true });
+        await expect(confirm).toBeEnabled();
+        await confirm.click();
+        await expect(notice).toHaveCount(0);
+        await expect(row).not.toContainText("Retirada a confirmar");
+        await expect(page.getByRole("button", { name: "Separar", exact: true })).toBeEnabled();
+        assert.deepEqual(requests, [{ status: "CONFIRMED" }]);
+      } else {
+        await expect(notice).toHaveCount(0);
+        await expect(page.getByRole("button", { name: scenario === "confirmed" ? "Separar" : "Confirmar", exact: true })).toBeEnabled();
+      }
+      assert.deepEqual(order.items, before.items);
+      assert.equal(order.totalCents, before.totalCents);
+      assert.equal(order.paymentStatus, before.paymentStatus);
+      assert.deepEqual(errors, []);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});

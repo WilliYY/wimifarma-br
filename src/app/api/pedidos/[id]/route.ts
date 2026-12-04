@@ -24,12 +24,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const result = await getPrisma().$transaction(async (transaction) => {
     await transaction.$queryRaw`SELECT id FROM "Order" WHERE id = ${id} FOR UPDATE`;
     const current = await transaction.order.findUnique({
-      select: { customerId: true, paymentStatus: true, status: true, paymentMethod: true, fulfillmentMethod: true, requiresPrescriptionReview: true, hasItemShortages: true,
+      select: { customerId: true, paymentStatus: true, status: true, paymentMethod: true, fulfillmentMethod: true, requiresPrescriptionReview: true, hasItemShortages: true, pickupRequiresConfirmation: true,
         prescriptionReviewedAt: true, prescriptionReviewedById: true, items: { select: { inventorySource: true } },
         onlinePayment: { select: { environment: true, status: true, statusDetail: true, financialReviewReason: true } } },
       where: { id },
     });
     if (!current) return { error: "Pedido nao encontrado.", statusCode: 404 };
+    if (current.pickupRequiresConfirmation) {
+      if (statusUpdate.paymentStatus === "PAID" && !["CONFIRMED", "PREPARING", "READY"].includes(current.status)) {
+        return { error: "Confirme a disponibilidade para retirada antes de registrar o pagamento.", statusCode: 409 };
+      }
+      if (statusUpdate.status === "COMPLETED" && current.paymentStatus !== "PAID" && statusUpdate.paymentStatus !== "PAID") {
+        return { error: "Registre o pagamento presencial antes de concluir a retirada.", statusCode: 409 };
+      }
+    }
     if (statusUpdate.status === "OUT_FOR_DELIVERY" && current.fulfillmentMethod !== "DELIVERY") {
       return { error: "Pedidos de retirada não possuem etapa de envio ou saída para entrega.", statusCode: 409 };
     }
@@ -73,7 +81,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
     const recordingReview = Boolean(prescriptionReviewed && !current.prescriptionReviewedAt);
     await transaction.order.update({
-      data: { ...statusUpdate, ...(statusUpdate.paymentStatus === "PAID" ? getSupplierPreparationOnPayment(current, new Date()) : {}),
+      data: { ...statusUpdate, ...(statusUpdate.paymentStatus === "PAID" && !current.pickupRequiresConfirmation ? getSupplierPreparationOnPayment(current, new Date()) : {}),
         ...(recordingReview ? { prescriptionReviewedAt: reviewedAt, prescriptionReviewedById: userId } : {}) },
       where: { id },
     });

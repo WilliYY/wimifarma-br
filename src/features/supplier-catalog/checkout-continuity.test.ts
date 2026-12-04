@@ -12,7 +12,7 @@ const bundle = build({ entryPoints: ["src/features/orders/create-checkout.ts"], 
     args.path.endsWith("rules") ? "export const productCashbackCents=()=>0; export const calculateCashbackCents=()=>0;" :
     args.path.endsWith("wallet") ? "export class CashbackRuleError extends Error{}; export const lockCashbackAccount=()=>{throw new Error('unexpected wallet access')};" :
     args.path.endsWith("shipping/service") ? "export const validateOrderShipping=async()=>null;" :
-    args.path.endsWith("routing") ? "export const checkoutPaymentConnections=async()=>{throw new Error('unexpected payment access')}; export const resolveCheckoutPayment=async()=>{throw new Error('unexpected payment access')};" : "export const queueCommerceOrder=async()=>{};",
+    args.path.endsWith("routing") ? "export const checkoutPaymentConnections=async()=>({rows:[]}); export const resolveCheckoutPayment=async()=>{throw new Error('unexpected payment access')};" : "export const queueCommerceOrder=async()=>{};",
   }));
 } }] });
 
@@ -38,9 +38,9 @@ async function fixture() {
   };
   const loaded = { exports: {} as { createCheckout(tx: unknown, input: unknown): Promise<unknown> } };
   vm.runInNewContext((await bundle).outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), crypto: webcrypto, console });
-  return { offer, product, reservations, saved: () => saved, items: () => items, run: (expectedUnitPriceCents = 1400) => loaded.exports.createCheckout(tx, {
+  return { offer, product, reservations, saved: () => saved, items: () => items, run: (expectedUnitPriceCents = 1400, changes: Record<string, unknown> = {}) => loaded.exports.createCheckout(tx, {
     customer: { name: "Cliente sintético", email: "synthetic@example.com", phone: "44999999999" }, fulfillmentMethod: "PICKUP", paymentMethod: "CASH", cashbackRedeemCents: 0, privacyConsent: true,
-    items: [{ productId: product.id, quantity: 4, expectedUnitPriceCents }],
+    items: [{ productId: product.id, quantity: 4, expectedUnitPriceCents }], ...changes,
   }) };
 }
 
@@ -92,4 +92,36 @@ test("continuidade no checkout preserva bloqueios por indisponibilidade, preço 
   await assert.rejects(controlled.run(), /precisa de atendimento/);
   assert.equal(controlled.saved(), undefined);
   assert.equal(controlled.reservations.length, 0);
+});
+
+test("saldo zero admite somente solicitação de retirada presencial após confirmação da farmácia", async () => {
+  const f = await fixture();
+  f.offer.stockQuantity = 0;
+  assert.equal(toSaleProduct(f.product).availableForPurchase, false);
+  for (const changes of [{ fulfillmentMethod: "DELIVERY" }, { paymentMethod: "PIX" }, { paymentMethod: "ONLINE" }]) {
+    await assert.rejects(f.run(1400, changes), /retirada.*confirmação/i);
+  }
+  await assert.rejects(f.run(1300));
+  assert.equal(f.saved(), undefined);
+  assert.equal(f.reservations.length, 0);
+  await f.run();
+  assert.equal(f.saved()?.pickupRequiresConfirmation, true);
+  assert.equal(f.saved()?.totalCents, 5600);
+  assert.equal(f.saved()?.preparationReadyAt, undefined);
+  assert.equal(f.saved()?.onlinePayment, undefined);
+  assert.equal(f.reservations.length, 0);
+  assert.equal(f.offer.stockQuantity, 0);
+});
+
+test("retirada a confirmar preserva bloqueios de oferta inválida e atendimento assistido", async () => {
+  const invalid = await fixture();
+  Object.assign(invalid.offer, { stockQuantity: 0, available: false });
+  await assert.rejects(invalid.run());
+  assert.equal(invalid.saved(), undefined);
+
+  const controlled = await fixture();
+  controlled.offer.stockQuantity = 0;
+  Object.assign(controlled.product, { requiresPrescription: true, prescriptionType: "CONTROLLED" });
+  await assert.rejects(controlled.run(), /precisa de atendimento/);
+  assert.equal(controlled.saved(), undefined);
 });

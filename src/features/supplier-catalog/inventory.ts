@@ -33,6 +33,15 @@ export async function reserveSupplierInventory(tx: Prisma.TransactionClient, ite
   await tx.supplierInventoryReservation.create({ data: { orderItemId: item.id, offerId: offer!.id, quantity: item.quantity, unitCostCents: offer!.unitCostCents, status: "ACTIVE" } });
 }
 
+export async function validateUnreservedPickupOffer(tx: Prisma.TransactionClient, item: Item, product: PricingProduct | undefined, allowZeroStock: boolean) {
+  if (!item.supplierOfferId) throw new PaymentError("Oferta do distribuidor ausente.", 409);
+  const offer = await lockOffer(tx, item.supplierOfferId);
+  const selected = offer && offer.productId === item.productId ? resolveSupplierOffer({
+    eanNormalized: offer.eanNormalized, ...product, supplierDemandAllowed: true, supplierOffers: [offer],
+  }, item.quantity, Date.now(), { allowZeroStockForPickupConfirmation: allowZeroStock }) : null;
+  if (!selected || selected.unitPriceCents !== item.unitPriceCents) throw new PaymentError("A oferta do distribuidor mudou. Revise o carrinho.", 409);
+}
+
 export async function validateSupplierPayment(tx: Prisma.TransactionClient, item: Item, product?: PricingProduct) {
   if (!item.supplierOfferId) throw new PaymentError("Oferta do distribuidor ausente.", 409);
   const offer = await lockOffer(tx, item.supplierOfferId);

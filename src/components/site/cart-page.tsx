@@ -133,7 +133,8 @@ export function CartPage() {
                       {entry.after ? <>
                         {entry.changes.includes("unitPriceCents") && <span className="block">Preço unitário: {currency.format(entry.before.unitPriceCents / 100)} → {currency.format(entry.after.unitPriceCents / 100)}</span>}
                         {entry.changes.includes("quantity") && <span className="block">Quantidade: {entry.before.quantity} → {entry.after.quantity}</span>}
-                        {entry.changes.includes("stock") && <span className="block">Estoque disponível: {entry.before.stock} → {entry.after.stock}</span>}
+                        {entry.changes.includes("pickupRequiresConfirmation") && <span className="block">{entry.after.pickupRequiresConfirmation ? "Retirada sujeita à confirmação da farmácia. Pagamento na loja." : "As condições de retirada foram atualizadas."}</span>}
+                        {entry.changes.includes("stock") && !entry.before.pickupRequiresConfirmation && !entry.after.pickupRequiresConfirmation && <span className="block">Limite de compra: {entry.before.stock} → {entry.after.stock}</span>}
                         {entry.changes.some(field => ["requiresPrescription", "prescriptionType", "isPopularPharmacy", "catalogClassification"].includes(field)) && <span className="block">Classificação ou exigência de receita atualizada. Confira as orientações antes de finalizar.</span>}
                         {entry.changes.some(field => ["inventorySource", "supplierDemandAllowed"].includes(field)) && <span className="block">Origem do estoque ou disponibilidade por distribuidor atualizada.</span>}
                         {entry.changes.some(field => ["name", "slug", "imageUrl", "category", "originalPriceCents"].includes(field)) && <span className="block">Dados de apresentação ou preço de referência atualizados.</span>}

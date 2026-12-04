@@ -38,9 +38,11 @@ export function formatCommerceItems(items: { name: string; quantity: number; uni
   }).join("\n") + (items.length > 10 ? `\nMais ${items.length - 10} itens no painel.` : "");
 }
 export function formatCommerceOrder(type: "order" | "payment", order: { id: string; number: string; totalCents: number; fulfillmentMethod: string;
-  subtotalCents?: number; deliveryFeeCents?: number; cashbackEarnedCents?: number; cashbackState?: string; status?: string; paymentStatus?: string;
+  pickupRequiresConfirmation?: boolean; subtotalCents?: number; deliveryFeeCents?: number; cashbackEarnedCents?: number; cashbackState?: string; status?: string; paymentStatus?: string;
   items: Parameters<typeof formatCommerceItems>[0] }, isTest = false) {
-  const title = type === "payment" ? "Pagamento confirmado pelo gateway" : "Novo pedido recebido — não confirma pagamento";
+  const title = type === "payment" ? "Pagamento confirmado pelo gateway" : order.pickupRequiresConfirmation
+    ? "Solicitação de retirada. Confira a disponibilidade e o valor antes de confirmar ao cliente."
+    : "Novo pedido recebido — não confirma pagamento";
   const summary: string[] = [];
   if (order.subtotalCents !== undefined && order.deliveryFeeCents !== undefined) {
     summary.push(`Subtotal: ${commerceMoney(order.subtotalCents)}`, `Frete: ${commerceMoney(order.deliveryFeeCents)}`);

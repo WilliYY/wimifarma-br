@@ -11,7 +11,10 @@ export async function expireSupplierOrders(db: PrismaClient = getPrisma(), now =
   const cutoff = new Date(now.getTime() - HOLD_MS);
   const rows = await db.order.findMany({
     where: { status: "PENDING", paymentStatus: "PENDING", paymentMethod: { not: "ONLINE" }, createdAt: { lt: cutoff },
-      items: { some: { inventorySource: "DISTRIBUTOR", supplierReservation: { is: { status: "ACTIVE" } } } } },
+      OR: [
+        { pickupRequiresConfirmation: true },
+        { items: { some: { inventorySource: "DISTRIBUTOR", supplierReservation: { is: { status: "ACTIVE" } } } } },
+      ] },
     select: { id: true }, orderBy: { createdAt: "asc" }, take: 20,
   });
   for (const row of rows) {

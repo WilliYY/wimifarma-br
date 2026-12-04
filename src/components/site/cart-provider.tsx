@@ -18,6 +18,7 @@ import { CartStorage, CART_LEGACY_KEY, CART_OPERATION_PREFIX, CART_BASE_PREFIX, 
 import { useCartEmailReminder } from "./use-cart-email-reminder";
 
 export type CartProduct = {
+  pickupRequiresConfirmation?: boolean;
   supplierDemandAllowed?: boolean;
   inventorySource?: "PHARMACY" | "DISTRIBUTOR";
   catalogClassification?: unknown;

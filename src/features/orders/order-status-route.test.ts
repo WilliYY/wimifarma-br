@@ -234,3 +234,29 @@ test("falta integral ou ausência de itens impede conclusão mesmo após crédit
     assert.equal(fixture.audits.length, 0);
   }
 });
+
+test("a farmácia confirma disponibilidade antes de registrar pagamento presencial", async () => {
+  const f = await harness({ status: "PENDING", fulfillmentMethod: "PICKUP", pickupRequiresConfirmation: true,
+    paymentMethod: "CASH", paymentStatus: "PENDING", requiresPrescriptionReview: false });
+  assert.equal((await f.patch({ paymentStatus: "PAID" })).status, 409);
+  assert.equal((await f.patch({ status: "CONFIRMED", paymentStatus: "PAID" })).status, 409);
+  assert.equal((await f.patch({ status: "PREPARING" })).status, 409);
+  assert.equal(f.updates.length, 0);
+  assert.equal(f.messages.length, 0);
+  assert.equal((await f.patch({ status: "CONFIRMED" })).status, 200);
+  assert.equal(f.messages.length, 1);
+  assert.equal((await f.patch({ paymentStatus: "PAID" })).status, 200);
+  assert.equal(f.updates[1].preparationReadyAt, undefined);
+});
+
+test("retirada manual cancelada não recebe pagamento e retirada não paga não é concluída", async () => {
+  const common = { fulfillmentMethod: "PICKUP", pickupRequiresConfirmation: true,
+    paymentMethod: "CASH", paymentStatus: "PENDING", requiresPrescriptionReview: false };
+  const canceled = await harness({ ...common, status: "CANCELED" });
+  assert.equal((await canceled.patch({ paymentStatus: "PAID" })).status, 409);
+  assert.equal(canceled.updates.length, 0);
+  const ready = await harness({ ...common, status: "READY" });
+  assert.equal((await ready.patch({ status: "COMPLETED" })).status, 409);
+  assert.equal(ready.updates.length, 0);
+  assert.equal((await ready.patch({ status: "COMPLETED", paymentStatus: "PAID" })).status, 200);
+});

@@ -43,7 +43,7 @@ import { buildPublicProductDescription, isMedicineProduct } from "@/features/pro
 import { productCareInformation, productPackagePresentation, productSaleUnitLabel } from "@/features/products/product-presentation";
 import { productKitPricing } from "@/features/products/kit-pricing";
 import { requiresPurchaseAssistance } from "@/features/products/purchase-policy";
-import { supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog/commerce";
+import { supplierOfferInclude, toPickupSaleProduct, toSaleProduct } from "@/features/supplier-catalog/commerce";
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
 import { ProductPmcPrice } from "@/components/site/product-pmc";
 
@@ -141,6 +141,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   });
   if (!record) notFound();
   const product = toSaleProduct(record);
+  const pickup = toPickupSaleProduct(record);
   const displayName = productDisplayName(product.name, product.activeIngredients);
   const description = buildPublicProductDescription(product);
   const care = productCareInformation(product);
@@ -180,8 +181,8 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const uniqueCandidates = [...new Map([...sameLineCandidates, ...relatedCandidates].map(candidate => [candidate.id, candidate])).values()];
   const relatedProducts = rankRelatedProducts(product, uniqueCandidates.map(candidate => normalizeVerifiedMedicineProduct(candidate))).slice(0, 10).map(serializeProduct);
   const kitPricing = productKitPricing(product, uniqueCandidates.map(candidate => toSaleProduct(candidate)));
-  const normalPrice = Number(product.price);
-  const currentPrice = Number(product.promotionalPrice ?? product.price);
+  const normalPrice = Number(pickup.price);
+  const currentPrice = Number(pickup.promotionalPrice ?? pickup.price);
   const hasPromotion = Boolean(product.promotionalPrice && currentPrice < normalPrice);
   const saving = hasPromotion ? normalPrice - currentPrice : 0;
   const discountPercentage = hasPromotion ? Math.round((saving / normalPrice) * 100) : 0;
@@ -214,8 +215,9 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     requiresPrescription: product.requiresPrescription,
     prescriptionType: product.prescriptionType,
     slug: product.slug,
-    stock: product.stock,
+    stock: pickup.stock,
     unitPriceCents: Math.round(currentPrice * 100),
+    pickupRequiresConfirmation: pickup.pickupRequiresConfirmation,
   };
 
   return (

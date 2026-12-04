@@ -1,6 +1,7 @@
 import { isNotifyOnlyPendingLogistics } from "@/features/products/notify-only";
 import { publicProductImageUrl, publicProductImageUrls } from "@/features/product-images/private-supplier-policy";
 import { priceWithMarkup } from "@/features/supplier-planning/planning";
+import { prescriptionTypes, requiresPurchaseAssistance } from "@/features/products/purchase-policy";
 import { MAX_ORDER_ITEM_QUANTITY } from "@/features/products/quantity";
 import { hasRequiredSupplierTax, requiresSupplierTaxEvidence } from "@/features/supplier-planning/tax-eligibility";
 import { normalizeGtin } from "@/features/products/gtin";
@@ -55,7 +56,7 @@ export type CommerceProduct = {
   cmedReference?: unknown;
 };
 
-export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "eanNormalized" | "supplierOffers" | "requiresPrescription" | "prescriptionType" | "isPopularPharmacy" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierDemandAllowed" | "catalogClassification" | "shippingProfile">, quantity = 1, now = Date.now()) {
+export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "eanNormalized" | "supplierOffers" | "requiresPrescription" | "prescriptionType" | "isPopularPharmacy" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierDemandAllowed" | "catalogClassification" | "shippingProfile">, quantity = 1, now = Date.now(), options?: { allowZeroStockForPickupConfirmation?: boolean }) {
   if (isNotifyOnlyPendingLogistics(product.shippingProfile)) return null;
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_ITEM_QUANTITY || !Number.isFinite(now)) return null;
   const markup = product.supplierMarkupBps ?? 6000;
@@ -69,11 +70,11 @@ export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "ean
   const isMedicine = requiresSupplierTaxEvidence(product);
   // Prefer current eligible observations. For the demand policy, retain the last
   // structurally valid offer without rewriting its dates or inventory accounting.
-  // Explicit supplier stock zero also blocks purchases made on demand.
+  // Zero stock is usable only by the pickup request that the pharmacy confirms.
   return (product.supplierOffers ?? []).flatMap(offer => {
     const observedAt = new Date(offer.observedAt).getTime();
     const validUntil = new Date(offer.validUntil).getTime();
-    if (!offer.available || offer.stockQuantity === 0 || !hasRequiredSupplierTax(offer, isMedicine) || normalizeGtin(offer.eanNormalized) !== ean ||
+    if (!offer.available || (offer.stockQuantity === 0 && !options?.allowZeroStockForPickupConfirmation) || !hasRequiredSupplierTax(offer, isMedicine) || normalizeGtin(offer.eanNormalized) !== ean ||
       !Number.isSafeInteger(offer.unitCostCents) || offer.unitCostCents < 1 || offer.unitCostCents > 100_000_000 ||
       !Number.isFinite(observedAt) || !Number.isFinite(validUntil) || observedAt > now ||
       (validUntil <= now && product.supplierDemandAllowed !== true) ||
@@ -130,4 +131,26 @@ export function resolveCommerceTerms(product: CommerceProduct, now = Date.now())
 export function toSaleProduct<T extends CommerceProduct>(product: T, now = Date.now()) {
   const sale = withCommerceAvailability(product, now);
   return normalizeVerifiedMedicineProduct({ ...sale, stock: sale.purchaseLimit });
+}
+
+/** Offers usable for manual pickup when no regular purchase can be made. */
+export function resolvePickupConfirmationOffer(product: CommerceProduct, quantity = 1, now = Date.now()) {
+  if (product.inventorySource !== "DISTRIBUTOR" || requiresPurchaseAssistance({
+    requiresPrescription: product.requiresPrescription ?? false,
+    isPopularPharmacy: product.isPopularPharmacy ?? false,
+    prescriptionType: prescriptionTypes.find(type => type === product.prescriptionType),
+  })) return null;
+  const candidate = { ...product, supplierDemandAllowed: true };
+  if (resolveSupplierOffer(candidate, 1, now)) return null;
+  return resolveSupplierOffer({ ...candidate, supplierOffers: product.supplierOffers?.filter(offer => offer.stockQuantity === 0) },
+    quantity, now, { allowZeroStockForPickupConfirmation: true });
+}
+
+export function toPickupSaleProduct<T extends CommerceProduct>(product: T, now = Date.now()) {
+  const sale = toSaleProduct(product, now);
+  const offer = sale.availableForPurchase ? null : resolvePickupConfirmationOffer(product, 1, now);
+  return offer ? {
+    ...sale, price: (offer.unitPriceCents / 100).toFixed(2), stock: offer.purchaseLimit, purchaseLimit: offer.purchaseLimit,
+    pickupRequiresConfirmation: true,
+  } : { ...sale, pickupRequiresConfirmation: false };
 }

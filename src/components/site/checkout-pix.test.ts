@@ -11,12 +11,13 @@ const origin = "http://127.0.0.1:3194";
 const captureRoot = process.env.PIX_CAPTURE_ROOT;
 const bundle = build({
   stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';
-    import {CartProvider} from './src/components/site/cart-provider';
+    import {CartProvider,useCart} from './src/components/site/cart-provider';
     import {CheckoutPage} from './src/components/site/checkout-page';
     import {PixDiscountBanner} from './src/components/site/pix-discount-banner';
+    function RemovePending(){const{removeProduct}=useCart();return <button onClick={()=>removeProduct('synthetic-pending')}>Remover item pendente</button>;}
     const previousAddress = new URLSearchParams(location.search).has('previousAddress');
     createRoot(document.getElementById('root')).render(location.pathname==='/banner'?<PixDiscountBanner/>:
-      <CartProvider><CheckoutPage initialCustomer={{name:'',phone:'',email:'',street:previousAddress?'Rua anterior':'',neighborhood:previousAddress?'Bairro anterior':''}}
+      <CartProvider>{location.search.includes("confirmation")&&<RemovePending/>}<CheckoutPage initialCustomer={{name:'',phone:'',email:'',street:previousAddress?'Rua anterior':'',neighborhood:previousAddress?'Bairro anterior':''}}
         isCustomer={true} paymentConfig={location.search==='?manual'?null:{publicKey:'TEST-synthetic',environment:'test',brands:[]}}/></CartProvider>);`,
     resolveDir: process.cwd(), loader: "tsx" },
   bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
@@ -49,9 +50,10 @@ async function fixture(width: number, run: (page: Page, orders: Record<string, u
   const errors: string[] = [];
   try {
     const context = await browser.newContext({ viewport: { width, height: 950 }, reducedMotion: "reduce" });
-    await context.addInitScript(() => localStorage.setItem("wimifarma-cart-v1", JSON.stringify([
+    await context.addInitScript(({ confirmation }) => localStorage.setItem("wimifarma-cart-v1", JSON.stringify([
       { id: "synthetic-item", slug: "synthetic-item", name: "Produto sintético", imageUrl: null, category: "Teste", unitPriceCents: 10000, originalPriceCents: null, stock: 10, requiresPrescription: false, isPopularPharmacy: false, quantity: 1 },
-    ])));
+      ...(confirmation ? [{ id: "synthetic-pending", slug: "synthetic-pending", name: "Item pendente sintético", imageUrl: null, category: "Teste", unitPriceCents: 2000, originalPriceCents: null, stock: 10, requiresPrescription: false, isPopularPharmacy: false, quantity: 1, pickupRequiresConfirmation: true }] : []),
+    ])), { confirmation: path.includes("confirmation") });
     const page = await context.newPage();
     page.on("pageerror", error => errors.push(error.message));
     await context.route("**/*", async route => {
@@ -69,6 +71,7 @@ async function fixture(width: number, run: (page: Page, orders: Record<string, u
       if (url.pathname === "/api/minha-conta/club") return json({ data: { member: true, joinedAt: null, balancePoints: 2000, pendingPoints: 0, lifetimeEarnedPoints: 2000, lifetimeRedeemedPoints: 0, transactions: [] } });
       if (url.pathname === "/api/pedidos") {
         const body = request.postDataJSON(); orders.push(body);
+        if (path.includes("confirmation")) return json({ data: { id: "synthetic-pickup", number: "WF-RETIRADA", totalCents: 12000, paymentMethod: body.paymentMethod, pickupRequiresConfirmation: true, preparationReadyAt: "2026-12-04T12:00:00.000Z" } });
         assert.equal(body.onlineMethod, "pix");
         assert.equal(body.cashbackRedeemCents, 1000); assert.equal(body.wimicoinsRedeemPoints, 2000);
         assert.equal(Object.hasOwn(body, "pixDiscountCents"), false);
@@ -291,4 +294,44 @@ test("banner Pix pausa movimento fora da tela, durante foco e em aba oculta", as
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect.poll(() => card.evaluate(element => element.getAnimations({ subtree: true }).length)).toBe(0);
   }, "/banner");
+});
+
+
+test("item a confirmar força retirada presencial, sem pagamento antecipado e sem prazo de preparo", async () => {
+  for (const width of [390, 1440]) await fixture(width, async (page, orders) => {
+    await expect(page.getByRole("radio", { name: "Pix", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Receber em casa", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("CEP", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("radio", { name: "Dinheiro na retirada", exact: true })).toBeChecked();
+    await page.evaluate(() => sessionStorage.setItem("wimifarma-active-payment:guest", "synthetic-order"));
+    await page.reload();
+    await expect(page.getByRole("radio", { name: "Dinheiro na retirada", exact: true })).toBeChecked();
+    await expect(page.getByLabel("Código Pix copia e cola")).toHaveCount(0);
+    await expect(page.getByRole("checkbox", { name: /Usar saldo/ })).toHaveCount(0);
+    await expect(page.getByText(/Pronto em até 30 minutos/)).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Solicitação de retirada." })).toContainText("Aguarde a confirmação antes de ir à loja.");
+    await page.getByLabel("Nome completo").fill("Cliente Sintético");
+    await page.getByLabel("WhatsApp / telefone").fill("+55 (44) 99999-0000");
+    await page.getByText("Maquininha na retirada", { exact: true }).click();
+    await page.getByRole("button", { name: "Solicitar retirada", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Solicitação recebida", exact: true })).toBeVisible();
+    await expect(page.getByText(/Preparação prevista até/)).toHaveCount(0);
+    assert.equal(orders.length, 1);
+    const body = orders[0];
+    assert.equal(body.fulfillmentMethod, "PICKUP"); assert.equal(body.paymentMethod, "CARD_ON_DELIVERY");
+    assert.equal(body.address, undefined); assert.equal(body.shippingToken, undefined); assert.equal(body.onlineMethod, undefined);
+    assert.equal(body.storeCreditRedeemCents, 0); assert.equal(body.cashbackRedeemCents, 0); assert.equal(body.wimicoinsRedeemPoints, 0);
+  }, "/checkout?confirmation");
+});
+
+test("remover item a confirmar restaura entrega e formas regulares sem apagar dados", async () => {
+  await fixture(390, async (page, orders) => {
+    await page.getByLabel("Nome completo").fill("Cliente Preservado");
+    await page.getByRole("button", { name: "Remover item pendente", exact: true }).click();
+    await expect(page.getByText("Receber em casa", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("CEP", { exact: true })).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Pix", exact: true })).toHaveCount(1);
+    await expect(page.getByLabel("Nome completo")).toHaveValue("Cliente Preservado");
+    assert.equal(orders.length, 0);
+  }, "/checkout?confirmation");
 });

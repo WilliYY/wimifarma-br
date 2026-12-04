@@ -127,6 +127,18 @@ export function ProductPurchasePanel({ product }: { product: CartProduct }) {
     );
   }
 
+  if (product.pickupRequiresConfirmation) {
+    return (
+      <div data-product-purchase-panel className="mt-5 border-t border-line pt-5">
+        <p className="text-sm font-semibold text-ink">Disponibilidade a confirmar</p>
+        <p className="mt-1 text-sm leading-6 text-muted">Solicite retirada grátis na farmácia. Aguarde a confirmação da equipe e pague na loja ao retirar.</p>
+        <button className="mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-5 text-sm font-bold text-white hover:bg-brand-dark focus-visible:outline-brand disabled:opacity-60" disabled={!hydrated} onClick={continuePurchase} type="button">
+          <ShoppingBag aria-hidden="true" className="h-5 w-5" />Solicitar retirada
+        </button>
+      </div>
+    );
+  }
+
   if (product.stock < 1) {
     return (
       <div data-product-purchase-panel className="mt-5 border-t border-line pt-5">
@@ -134,7 +146,7 @@ export function ProductPurchasePanel({ product }: { product: CartProduct }) {
           Produto indisponível
         </button>
         <div className="mt-3"><RestockButton product={product} /></div>
-        <a className="mt-2 flex min-h-11 items-center justify-center gap-2 text-sm font-bold text-brand underline-offset-4 hover:underline focus-visible:outline-brand" href={buildWhatsAppUrl(`Ola, gostaria de consultar a disponibilidade de ${product.name}.`)} rel="noreferrer" target="_blank"><MessageCircle className="h-4 w-4" aria-hidden="true" />Consultar disponibilidade</a>
+        <a className="mt-2 flex min-h-11 items-center justify-center gap-2 text-sm font-bold text-brand underline-offset-4 hover:underline focus-visible:outline-brand" href={buildWhatsAppUrl(`Olá, gostaria de consultar a retirada na loja de ${product.name}.`)} rel="noreferrer" target="_blank"><MessageCircle className="h-4 w-4" aria-hidden="true" />Consultar retirada na loja</a>
       </div>
     );
   }

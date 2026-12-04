@@ -54,7 +54,7 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
             continue;
           }
           const order = snapshot.orderId && snapshot.orderStatus ? await db.order.findUnique({ where: { id: snapshot.orderId },
-            select: { status: true, paymentStatus: true, paymentMethod: true, fulfillmentMethod: true, requiresPrescriptionReview: true, prescriptionReviewedAt: true,
+            select: { status: true, paymentStatus: true, paymentMethod: true, fulfillmentMethod: true, requiresPrescriptionReview: true, prescriptionReviewedAt: true, pickupRequiresConfirmation: true,
               onlinePayment: { select: { environment: true, status: true, statusDetail: true, financialReviewReason: true } } } }) : null;
           const cancellation = snapshot.orderStatus === "CANCELED";
           const online = order?.onlinePayment;
@@ -62,6 +62,8 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
             || online?.environment === "test"
             || (!cancellation && (order.paymentStatus === "CANCELED" || order.paymentStatus === "REFUNDED"
               || order.paymentMethod === "ONLINE" && (order.paymentStatus !== "PAID" || !online || online.status !== "PAID" || online.environment !== "production" || Boolean(online.financialReviewReason) || online.statusDetail === "partially_refunded")))
+            || (!cancellation && order.pickupRequiresConfirmation &&
+              (order.status === "PENDING" || order.fulfillmentMethod !== "PICKUP" || !["CASH", "CARD_ON_DELIVERY"].includes(order.paymentMethod)))
             || (snapshot.orderStatus === "OUT_FOR_DELIVERY" && order.fulfillmentMethod !== "DELIVERY")
             || (["READY", "OUT_FOR_DELIVERY", "COMPLETED"].includes(snapshot.orderStatus ?? "") && order.requiresPrescriptionReview && !order.prescriptionReviewedAt);
           if (blocked) {

@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     }));
     return json({
       message: products.length
-        ? `${result.correctedQuery ? `Resultados aproximados para “${result.correctedQuery}”. ` : ""}Encontrei estas apresentações no catálogo da loja. Confira a apresentação e a disponibilidade indicadas abaixo. Itens sob encomenda exigem reconfirmação de disponibilidade, preço e prazo.`
+        ? `${result.correctedQuery ? `Resultados aproximados para “${result.correctedQuery}”. ` : ""}Encontrei estas apresentações no catálogo da loja. Confira a apresentação e a disponibilidade indicadas abaixo. A equipe confirma a disponibilidade e o prazo antes de preparar o pedido.`
         : result.products.length || result.hasUnquotedMatches
           ? "Não consegui confirmar um preço disponível para essa apresentação agora. Fale com a equipe pelo WhatsApp para conferir."
           : "Não encontrei essa apresentação no catálogo. Tente o nome, a marca ou o EAN do produto, ou fale com a equipe pelo WhatsApp.",

@@ -54,6 +54,7 @@ test("Miauby diferencia disponível, encomenda e indisponível sem prometer sald
     const body = await (await h.post(h.request())).json();
     assert.equal(body.products[0].availability, availability);
     assert.match(body.products[0].availabilityNotice, notice);
+    assert.doesNotMatch(body.message, /sob encomenda/i);
     assert.doesNotMatch(JSON.stringify(body), /supplierOffers|unitCost|stockQuantity|private internal/);
     assert.equal((h.queries[0].options as { miauby?: boolean }).miauby, true);
   }

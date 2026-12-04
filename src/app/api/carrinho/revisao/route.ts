@@ -4,7 +4,7 @@ import { cartReviewRequestSchema } from "@/features/products/cart-review";
 import { moneyToCents } from "@/features/orders/checkout";
 import { limitPaymentRequest, paymentHeaders, paymentJson } from "@/features/payments/http";
 import { PaymentError } from "@/features/payments/schema";
-import { supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog/commerce";
+import { supplierOfferInclude, toPickupSaleProduct } from "@/features/supplier-catalog/commerce";
 import { productDisplayName } from "@/features/products/display-name";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +19,9 @@ export async function POST(request: Request) {
       where: { id: { in: parsed.data.productIds }, status: "ACTIVE", deletedAt: null },
       select: { ...supplierOfferInclude, ean: true, brand: true, inventorySource: true, id: true, name: true, activeIngredients: true, slug: true, category: true, imageUrl: true, price: true, promotionalPrice: true, stock: true, requiresPrescription: true, prescriptionType: true, isPopularPharmacy: true },
     });
-    return NextResponse.json({ data: { products: products.map(p => toSaleProduct(p)).map(product => ({
+    return NextResponse.json({ data: { products: products.map(product => toPickupSaleProduct(product)).map(product => ({
       catalogClassification: product.catalogClassification,
+      pickupRequiresConfirmation: product.pickupRequiresConfirmation,
       id: product.id, name: productDisplayName(product.name, product.activeIngredients), slug: product.slug, category: product.category, imageUrl: product.imageUrl,
       unitPriceCents: moneyToCents((product.promotionalPrice ?? product.price).toString()),
       originalPriceCents: product.promotionalPrice ? moneyToCents(product.price.toString()) : null,

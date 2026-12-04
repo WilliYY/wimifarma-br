@@ -18,6 +18,7 @@ import { productSaleUnitLabel } from "@/features/products/product-presentation";
 
 export type RelatedProductCardItem = PublicProductSearchItem & {
   inventorySource?: "PHARMACY" | "DISTRIBUTOR";
+  pickupRequiresConfirmation?: boolean;
   isPopularPharmacy: boolean;
   stock: number;
 };
@@ -43,6 +44,7 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
   const pmcSavings = pmc && canDisplayPmcSavings(product) ? pmcSavingsPercent(pmc.amountCents, Math.round(currentPrice * 100)) : null;
   const cartProduct = {
     supplierDemandAllowed: product.supplierDemandAllowed,
+    pickupRequiresConfirmation: product.pickupRequiresConfirmation,
     inventorySource: product.inventorySource,
     category: product.category,
     id: product.id,

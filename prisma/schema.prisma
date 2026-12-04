@@ -521,6 +521,7 @@ model Order {
   prescriptionUpload PrescriptionUpload?
   preparationReadyAt DateTime?
   preparationDays Int @default(0)
+  pickupRequiresConfirmation Boolean @default(false)
   wimicoinsEarnedPoints Int @default(0)
   wimicoinsState CashbackState @default(NONE)
   wimicoinsRedeemedPoints Int @default(0)

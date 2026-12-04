@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-04 — Solicitação de retirada com confirmação da farmácia
+
+Uma oferta de distribuidor com saldo zero permite solicitar retirada quando passa nas regras de preço, GTIN, tributação, teto e restrições do produto. O backend grava `Order.pickupRequiresConfirmation` e exige pagamento presencial. A equipe confere disponibilidade e valor no painel antes de confirmar a retirada e registrar o pagamento. O horário de atendimento publicado é de 7h30 às 18h30, todos os dias.
+
 ## 2026-12-02 — Edição de novembro da referência PMC
 
 O importador passa a aceitar o XLSX oficial da CMED de 09/11/2026 com hash fixado. A releitura confirmou a estrutura esperada e preservou as exclusões por ambiguidade de GTIN. A atualização da fonte não recalcula o preço de venda e não altera oferta, estoque ou checkout. O procedimento está em [Referência PMC CMED](102-referencia-pmc-cmed.md).

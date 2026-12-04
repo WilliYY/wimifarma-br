@@ -21,9 +21,10 @@ export function matchesAdminOrderQueue(order: OrderPresentation, group: "ALL" | 
 }
 
 type StepStatus = "CONFIRMED" | "PREPARING" | "READY" | "OUT_FOR_DELIVERY" | "COMPLETED";
-export function getAdminOrderSteps(order: OrderPresentation & { fulfillmentMethod: "PICKUP" | "DELIVERY" }) {
+export function getAdminOrderSteps(order: OrderPresentation & { fulfillmentMethod: "PICKUP" | "DELIVERY"; pickupRequiresConfirmation?: boolean }) {
   const steps: Array<{ status: StepStatus; label: string }> = [
-    { status: "CONFIRMED", label: "Confirmar" },
+    { status: "CONFIRMED", label: order.fulfillmentMethod === "PICKUP" && order.status === "PENDING" && order.pickupRequiresConfirmation
+      ? "Confirmar disponibilidade para retirada" : "Confirmar" },
     { status: "PREPARING", label: "Separar" },
     { status: "READY", label: order.fulfillmentMethod === "PICKUP" ? "Pronto para retirada" : "Pronto para envio" },
     ...(order.fulfillmentMethod === "DELIVERY" ? [{ status: "OUT_FOR_DELIVERY" as const, label: "Saiu para entrega / envio" }] : []),

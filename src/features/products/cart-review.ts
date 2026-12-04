@@ -7,6 +7,7 @@ import { publicProductImageUrl } from "@/features/product-images/private-supplie
 export const cartReviewRequestSchema = z.object({ productIds: z.array(z.string().trim().min(1).max(64)).min(1).max(30) }).strict().refine(input => new Set(input.productIds).size === input.productIds.length);
 const productSchema = z.object({
   supplierDemandAllowed: z.boolean().optional(),
+  pickupRequiresConfirmation: z.boolean().optional(),
   catalogClassification: z.unknown().optional(),
   inventorySource: z.enum(["PHARMACY", "DISTRIBUTOR"]).optional(),
   id: z.string().min(1).max(64), slug: z.string(), name: z.string(),
@@ -32,7 +33,7 @@ function comparableValue(value: unknown): string | undefined {
 }
 
 function comparableItem(item: CartItem): CartItem {
-  return { ...item, imageUrl: publicProductImageUrl(item), inventorySource: item.inventorySource ?? "PHARMACY", supplierDemandAllowed: item.supplierDemandAllowed ?? false, prescriptionType: item.prescriptionType ?? "UNREVIEWED", catalogClassification: item.catalogClassification ?? null };
+  return { ...item, imageUrl: publicProductImageUrl(item), inventorySource: item.inventorySource ?? "PHARMACY", supplierDemandAllowed: item.supplierDemandAllowed ?? false, pickupRequiresConfirmation: item.pickupRequiresConfirmation ?? false, prescriptionType: item.prescriptionType ?? "UNREVIEWED", catalogClassification: item.catalogClassification ?? null };
 }
 
 export function createCartReviewProposal(source: CartItem[], products: CartProduct[]): CartReviewProposal {

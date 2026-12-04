@@ -81,7 +81,9 @@ export async function decideItemShortage(tx: Prisma.TransactionClient, input: { 
       await tx.wimicoinTransaction.create({ data: { accountId: coins.id, type: "CREDIT", amountPoints: row.wimicoinsReturnPoints, eventKey: `shortage:${row.id}:wimicoins`, reference: order.number, description: `WimiCoins devolvidos por item indisponível - pedido ${order.number}` } });
       await tx.wimicoinAccount.update({ where: { id: coins.id }, data: { balancePoints: { increment: row.wimicoinsReturnPoints }, ...(order.wimicoinsRedemptionState === "REDEEMED" ? { lifetimeRedeemedPoints: { decrement: row.wimicoinsReturnPoints } } : {}) } });
     }
-    await releaseSupplierShortage(tx, row.orderItemId, row.quantity);
+    if (row.orderItem.inventorySource === "DISTRIBUTOR" && !order.pickupRequiresConfirmation) {
+      await releaseSupplierShortage(tx, row.orderItemId, row.quantity);
+    }
     await tx.orderItem.update({ where: { id: row.orderItemId }, data: { shortageQuantity: { increment: row.quantity } } });
     await tx.order.update({ where: { id: order.id }, data: { cashbackReturnedCents: { increment: row.cashbackReturnCents }, wimicoinsReturnedPoints: { increment: row.wimicoinsReturnPoints }, storeCreditReturnedCents: { increment: row.storeCreditReturnCents }, cashbackEarnedVoidedCents: { increment: row.cashbackEarnedVoidedCents }, wimicoinsEarnedVoidedPoints: { increment: row.wimicoinsEarnedVoidedPoints } } });
   } else await tx.order.update({ where: { id: order.id }, data: { hasItemShortages: true } });

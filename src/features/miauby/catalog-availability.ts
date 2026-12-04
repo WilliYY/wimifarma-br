@@ -4,7 +4,7 @@ export type MiaubyAvailability = "AVAILABLE" | "ON_DEMAND" | "UNAVAILABLE" | "AS
 
 export const miaubyAvailabilityLabels: Record<MiaubyAvailability, string> = {
   AVAILABLE: "Disponível na farmácia",
-  ON_DEMAND: "Sob encomenda",
+  ON_DEMAND: "Disponibilidade a confirmar",
   UNAVAILABLE: "Indisponível",
   ASSISTED: "Atendimento com farmacêutico",
 };

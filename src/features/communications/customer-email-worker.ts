@@ -17,7 +17,7 @@ const stageSubjects = {
 };
 const orderSelect = {
   id: true, number: true, status: true, paymentMethod: true, paymentStatus: true, fulfillmentMethod: true,
-  customerEmail: true, requiresPrescriptionReview: true, prescriptionReviewedAt: true,
+  customerEmail: true, pickupRequiresConfirmation: true, requiresPrescriptionReview: true, prescriptionReviewedAt: true,
   customer: { select: commerceEmailIdentitySelect }, onlinePayment: { select: { environment: true } },
 } as const satisfies Prisma.OrderSelect;
 type EmailEvent = Prisma.CustomerEmailEventGetPayload<object>;
@@ -42,10 +42,14 @@ async function prepareOrder(db: PrismaClient, event: EmailEvent, now: Date): Pro
     const allowed = new Set(event.discloseProductIds);
     const shown = items.filter(item => item.productId && allowed.has(item.productId) && item.product && canShowProductInOrderEmail(item.product));
     return { recipient: order.customer.email, email: {
-      subject: "Recebemos seu pedido na Wimifarma",
+      subject: order.pickupRequiresConfirmation ? "Recebemos sua solicitação de retirada" : "Recebemos seu pedido na Wimifarma",
       lines: [
-        `Recebemos o pedido ${order.number}. Você pode acompanhar o andamento pela sua conta.`,
-        ...(order.paymentStatus === "PENDING" ? ["O pagamento ainda está pendente."] : []),
+        order.pickupRequiresConfirmation
+          ? `Recebemos a solicitação ${order.number}. Acompanhe o andamento pela sua conta.`
+          : `Recebemos o pedido ${order.number}. Você pode acompanhar o andamento pela sua conta.`,
+        ...(order.pickupRequiresConfirmation && order.status === "PENDING"
+          ? ["Aguarde a confirmação da farmácia antes de ir à loja. O pagamento é presencial, na retirada."]
+          : order.paymentStatus === "PENDING" ? ["O pagamento ainda está pendente."] : []),
         ...(shown.length ? ["Itens do pedido", ...shown.map(item => `${item.quantity} × ${item.productName}`)] : []),
         ...(shown.length !== items.length ? ["Veja a lista completa dos itens na sua conta."] : []),
       ], action: orderAction(),

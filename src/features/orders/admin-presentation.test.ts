@@ -25,6 +25,20 @@ test("etapas seguem confirmação, separação e pronto, com envio apenas na ent
   assert.ok(getAdminOrderSteps({ ...order, paymentStatus: "REFUNDED" }).every(step => step.state === "canceled"));
 });
 
+test("retirada pendente marcada exige rótulo explícito na confirmação manual", () => {
+  const order = { status: "PENDING", paymentStatus: "PENDING", fulfillmentMethod: "PICKUP" as const, pickupRequiresConfirmation: true };
+  const steps = getAdminOrderSteps(order);
+  assert.equal(steps[0].label, "Confirmar disponibilidade para retirada");
+  assert.equal(steps[0].status, "CONFIRMED");
+  assert.equal(steps[0].state, "current");
+  for (const regular of [
+    { ...order, pickupRequiresConfirmation: false },
+    { ...order, pickupRequiresConfirmation: undefined },
+    { ...order, fulfillmentMethod: "DELIVERY" as const },
+    { ...order, status: "CONFIRMED" },
+  ]) assert.equal(getAdminOrderSteps(regular)[0].label, "Confirmar");
+});
+
 test("itens ficam agrupados dentro do pedido sem misturar origens ou apagar faltas", () => {
   const items = [{ id: "anb", inventorySource: "DISTRIBUTOR" as const, supplierCode: "ANB", quantity: 3, shortageQuantity: 1 },
     { id: "pharmacy", inventorySource: "PHARMACY" as const, supplierCode: null, quantity: 1 },

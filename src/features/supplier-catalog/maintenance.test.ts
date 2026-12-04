@@ -18,6 +18,7 @@ const bundle = build({ entryPoints: ["src/features/supplier-catalog/maintenance.
 
 function matches(row: Data, where: Data): boolean {
   return Object.entries(where).every(([key, value]) => {
+    if (key === "OR") return value.some((branch: Data) => matches(row, branch));
     if (value && typeof value === "object") {
       if ("lt" in value) return row[key] < value.lt;
       if ("not" in value) return row[key] !== value.not;
@@ -124,4 +125,16 @@ test("supplier maintenance settles benefits once per updated order and repeated 
     assert.equal(audit.metadata.amountCents, 200);
   }
   assert.equal(f.rows.filter(row => row.cashbackState === "PENDING").length, 0);
+});
+
+test("unconfirmed pickup requests expire even without supplier reservations", async () => {
+  const f = await harness();
+  const pickup = { pickupRequiresConfirmation: true, paymentMethod: "CASH", items: [] };
+  f.add("pending-pickup", pickup);
+  f.add("recent-pickup", { ...pickup, createdAt: now });
+  f.add("confirmed-pickup", { ...pickup, status: "CONFIRMED" });
+  f.add("regular-without-reservation", { paymentMethod: "CASH", items: [] });
+  await f.run();
+  assert.deepEqual(f.calls.updated, ["pending-pickup"]);
+  assert.deepEqual(f.calls.settled, ["pending-pickup"]);
 });

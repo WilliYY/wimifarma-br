@@ -62,3 +62,11 @@ test("falta total não propõe nem concede crédito de entrega parcial", async (
   await assert.rejects(f.decide(), /Sem itens para entrega/);
   assert.equal(f.writes.length, before);
 });
+
+test("crédito por falta em retirada confirmada mantém a conferência manual sem soltar uma reserva inexistente", async () => {
+  const f = await fixture();
+  Object.assign(f.order, { pickupRequiresConfirmation: true, fulfillmentMethod: "PICKUP", paymentMethod: "CASH" });
+  await f.propose();
+  assert.equal((await f.decide()).status, "CREDIT_ACCEPTED");
+  assert.deepEqual(f.calls, ["order", "customer", "order", "customer", "cashback", "credit", "coins"]);
+});
