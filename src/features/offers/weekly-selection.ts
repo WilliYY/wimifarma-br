@@ -60,6 +60,7 @@ export function weeklySupplierConfidence(product: CommerceProduct & {
   const shipping = shippingProfileSchema.safeParse(product.shippingProfile);
   const shippingProduct = {
     ...product, name: product.name ?? "", category: product.category ?? null, requiresPrescription: product.requiresPrescription ?? false,
+    shippingProfile: product.shippingProfile,
     isPopularPharmacy: product.isPopularPharmacy ?? false, prescriptionType: prescriptionTypes.find(type => type === product.prescriptionType),
   };
   if (!shipping.success || !shipping.data.enabled || requiresPharmacyShippingSupport(shippingProduct) ||
