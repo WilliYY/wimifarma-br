@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { Metadata } from "next";
 import type { ReactElement } from "react";
 import { build } from "esbuild";
 
@@ -46,14 +47,22 @@ test("product page keeps product, related cards and details without public revie
       rates: [{ label: "PMC 0 %", cents: 2000 }],
     },
   };
+  const selectedProductFields: Array<Record<string, unknown>> = [];
   const fixture = {
     authCalls: 0, reviewReads: 0,
     db: {
-      product: { findFirst: async () => product, findMany: async () => [{ ...product, id: "related", slug: "related", name: "Produto sintético 10mg 60 comprimidos" }] },
+      product: {
+        findFirst: async ({ select }: { select: Record<string, unknown> }) => { selectedProductFields.push(select); return product; },
+        findMany: async () => [{ ...product, id: "related", slug: "related", name: "Produto sintético 10mg 60 comprimidos" }],
+      },
       productReview: { findMany: async () => { fixture.reviewReads++; return []; } },
     },
   };
-  const loaded = { exports: {} as { default(props: { params: Promise<{ slug: string }> }): Promise<ReactElement> } };
+  type PageProps = { params: Promise<{ slug: string }> };
+  const loaded = { exports: {} as {
+    default(props: PageProps): Promise<ReactElement>;
+    generateMetadata(props: PageProps): Promise<Metadata>;
+  } };
   vm.runInNewContext(bundle.outputFiles[0].text, {
     module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), fixture, URL,
   });
@@ -88,6 +97,22 @@ test("product page keeps product, related cards and details without public revie
   assert.doesNotMatch(rxHtml, /% OFF|−20%|PMC de referência/);
   assert.match(rxHtml, /R\$\s*8,00/);
   Object.assign(product, { promotionalPrice: null, requiresPrescription: false, prescriptionType: "UNREVIEWED" });
+
+  const beforeMetadata = { ...product };
+  Object.assign(product, { slug: "cimegrip-20cp", name: "Cimegrip 20cp", brand: "Cimed", ean: "7896523200576", activeIngredients: [] });
+  const props = { params: Promise.resolve({ slug: product.slug }) };
+  const metadata = await loaded.exports.generateMetadata(props);
+  assert.equal(selectedProductFields.at(-1)?.activeIngredients, true, "metadata fetches identity fields of the verified presentation");
+  const verifiedName = "Cimegripe 400 mg + 4 mg + 4 mg 20 cápsulas";
+  assert.equal(metadata.title, verifiedName);
+  assert.equal(metadata.openGraph?.title, verifiedName);
+  assert.equal(metadata.twitter?.title, verifiedName);
+  assert.ok(metadata.description?.startsWith(verifiedName));
+  assert.equal(metadata.alternates?.canonical, "/produto/cimegrip-20cp");
+  assert.equal(product.name, "Cimegrip 20cp", "metadata must not mutate catalog identity");
+  Object.assign(product, { ean: "7896523210889" });
+  assert.equal((await loaded.exports.generateMetadata(props)).title, "Cimegrip 20cp");
+  Object.assign(product, beforeMetadata);
 
   Object.assign(product, { name: "Sabonete Rexona Multivitaminas 84g", brand: "Rexona", category: "Higiene pessoal", activeIngredients: [], inventorySource: "DISTRIBUTOR", catalogClassification: { kind: "HYGIENE", medicineClass: "UNCLASSIFIED", ethical: false, otc: false }, pmcReference: null });
   const queryCalls: unknown[] = [];

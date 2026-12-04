@@ -49,3 +49,7 @@ Testes de calendário, concorrência, permissões, lixeira, restauração, prazo
 - https://developers.google.com/search/docs/specialty/ecommerce/help-google-understand-your-ecommerce-site-structure
 - https://support.google.com/merchants/answer/12158480?hl=pt-BR
 - https://nextjs.org/docs/app/guides/instrumentation
+
+## Apresentação conferida do Cimegripe — 04/12/2026
+
+O título, a descrição e os dados de compartilhamento da ficha reutilizam a identificação pública já validada para o Cimegripe de 20 cápsulas. A normalização continua exigindo o GTIN 7896523200576 e a apresentação compatível. O endereço canônico usa o slug já publicado. A mudança é no conteúdo retornado pela página e dispensa alterações de cadastro, classificação ou preço.

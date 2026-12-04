@@ -102,13 +102,14 @@ function serializeProduct(raw: ProductRecord): RelatedProductCardItem {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const product = await getPrisma().product.findFirst({
-    select: { catalogClassification: true, brand: true, category: true, description: true, ean: true, imageUrl: true, imageUrls: true, isPopularPharmacy: true, name: true, prescriptionType: true, inventorySource: true, requiresPrescription: true },
+  const record = await getPrisma().product.findFirst({
+    select: { activeIngredients: true, catalogClassification: true, brand: true, category: true, description: true, ean: true, imageUrl: true, imageUrls: true, isPopularPharmacy: true, name: true, prescriptionType: true, inventorySource: true, requiresPrescription: true },
     where: { slug, status: "ACTIVE" },
   });
-  if (!product) return {};
-  product.imageUrl = publicProductImageUrl(product);
-  product.imageUrls = publicProductImageUrls(product);
+  if (!record) return {};
+  const product = normalizeVerifiedMedicineProduct(record);
+  const imageUrl = publicProductImageUrl(product);
+  const images = imageUrl ? [imageUrl, ...publicProductImageUrls(product)] : undefined;
   const description = buildProductMetaDescription({ ...product, description: buildPublicProductDescription(product) });
   const productUrl = `/produto/${encodeURIComponent(slug)}`;
   return {
@@ -116,7 +117,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     description,
     openGraph: {
       description,
-      images: product.imageUrl ? [product.imageUrl, ...product.imageUrls].map(url => ({ alt: productImageAlt(product.name, url), url })) : undefined,
+      images: images?.map(url => ({ alt: productImageAlt(product.name, url), url })),
       title: product.name,
       type: "website",
       url: productUrl,
@@ -125,7 +126,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     twitter: {
       card: "summary_large_image",
       description,
-      images: product.imageUrl ? [product.imageUrl, ...product.imageUrls] : undefined,
+      images,
       title: product.name,
     },
   };
