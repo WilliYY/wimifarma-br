@@ -13,9 +13,9 @@ function fixtureStyles() {
   return styles ??= postcss([tailwind()]).process(readFileSync("src/app/globals.css", "utf8"), { from: "src/app/globals.css" }).then(result => result.css);
 }
 
-test("catálogo inicia na loja física e filtra conferência sem gravar", async () => {
+test("catálogo filtra sem gravar e preserva a taxa inativa ao salvar uma descrição", async () => {
   const bundle = await build({
-    stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ProductsCatalogPanel} from './src/components/admin/products-catalog-panel';createRoot(document.getElementById('root')).render(<ProductsCatalogPanel/>);`, resolveDir: process.cwd(), loader: "tsx" },
+    stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ProductsCatalogPanel} from './src/components/admin/products-catalog-panel';createRoot(document.getElementById('root')).render(<ProductsCatalogPanel canManageCashback/>);`, resolveDir: process.cwd(), loader: "tsx" },
     bundle: true, write: false, jsx: "automatic", platform: "browser", format: "iife", define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   });
   const css = await fixtureStyles();
@@ -24,10 +24,11 @@ test("catálogo inicia na loja física e filtra conferência sem gravar", async 
     const page = await browser.newPage({ viewport: { width: 390, height: 900 } });
     const errors: string[] = [];
     const writes: string[] = [];
+    const updateBodies: Array<Record<string, unknown>> = [];
     page.on("pageerror", error => errors.push(error.message));
     const product = (id: string, inventorySource: "PHARMACY" | "DISTRIBUTOR") => ({
       id, inventorySource, name: `Produto sintético ${id}`, sku: `TEST-${id}`, ean: null, brand: "Marca sintética", category: inventorySource === "PHARMACY" ? "Categoria da loja" : "Categoria do fornecedor",
-      status: "DRAFT", price: "10.00", promotionalPrice: null, stock: 2, imageUrl: null, imageAssetId: null, slug: id, activeIngredients: [], searchTerms: [], createdAt: "2026-11-02T12:00:00.000Z", updatedAt: "2026-11-02T12:00:00.000Z", featuredPosition: null, cashbackEnabled: false, cashbackRateBps: 0, isPopularPharmacy: false, requiresPrescription: false,
+      status: "DRAFT", price: "10.00", promotionalPrice: null, stock: 2, imageUrl: null, imageAssetId: null, slug: id, activeIngredients: [], searchTerms: [], createdAt: "2026-11-02T12:00:00.000Z", updatedAt: "2026-11-02T12:00:00.000Z", featuredPosition: null, cashbackEnabled: false, cashbackRateBps: 200, isPopularPharmacy: false, requiresPrescription: false,
     });
     const source = { title: "Ficha sintética", url: "https://example.test/ficha", evidence: "Dados físicos sintéticos para teste isolado." };
     const groupedProduct = (id: string) => {
@@ -48,6 +49,7 @@ test("catálogo inicia na loja física e filtra conferência sem gravar", async 
       const request = route.request();
       const path = new URL(request.url()).pathname;
       if (request.method() !== "GET") writes.push(`${request.method()} ${path}`);
+      if (request.method() === "PATCH" && path === "/api/produtos/loja") updateBodies.push(request.postDataJSON());
       if (path === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
       if (path === "/fixture.css") return route.fulfill({ contentType: "text/css", body: css });
       if (path === "/") return route.fulfill({ contentType: "text/html", body: '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/fixture.css"><div id="root" class="mx-auto w-full max-w-7xl p-3 sm:p-6"></div><script src="/fixture.js"></script></html>' });
@@ -112,6 +114,23 @@ test("catálogo inicia na loja física e filtra conferência sem gravar", async 
       if (captureRoot) await page.screenshot({ path: join(captureRoot, `catalogo-grupo-${width}.png`), fullPage: true });
     }
     assert.deepEqual(writes, []);
+    await group.selectOption("");
+    const editor = page.getByRole("dialog", { name: "Editar produto" });
+    const edit = page.getByRole("button", { name: "Editar Produto sintético loja" });
+    await edit.click();
+    await editor.locator('textarea[name="description"]').fill("Descrição corrigida na fixture.");
+    await editor.getByRole("button", { name: "Salvar alteracoes" }).click();
+    await expect.poll(() => updateBodies.length).toBe(1);
+    assert.equal(updateBodies[0].description, "Descrição corrigida na fixture.");
+    assert.equal(updateBodies[0].cashbackEnabled, false);
+    assert.equal(Object.hasOwn(updateBodies[0], "cashbackRateBps"), false, "editing text should leave the inactive rate alone");
+    await expect(editor).toHaveCount(0);
+    await edit.click();
+    await editor.getByRole("checkbox", { name: "Oferecer 1% de cashback neste produto" }).check();
+    await editor.getByRole("button", { name: "Salvar alteracoes" }).click();
+    await expect.poll(() => updateBodies.length).toBe(2);
+    assert.equal(updateBodies[1].cashbackEnabled, true);
+    assert.equal(updateBodies[1].cashbackRateBps, 100);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

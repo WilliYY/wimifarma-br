@@ -155,10 +155,11 @@ function errorMessage(error: unknown, fallback: string) {
 function productPayload(
   formData: FormData,
   imageAsset?: ProductImage | null,
-  clearEmptyFields = false,
+  editing = false,
 ) {
   const optionalValue = (key: string) =>
-    clearEmptyFields ? fieldValue(formData, key) || null : optionalField(formData, key);
+    editing ? fieldValue(formData, key) || null : optionalField(formData, key);
+  const cashbackEnabled = formData.get("cashbackEnabled") === "on";
 
   return {
     ...(formData.has("catalogClassification") ? { catalogClassification: JSON.parse(fieldValue(formData, "catalogClassification")) as unknown } : {}),
@@ -166,8 +167,8 @@ function productPayload(
     ...(formData.has("inventorySource") ? { inventorySource: fieldValue(formData, "inventorySource") } : {}),
     ...(formData.has("shippingDraft") ? { shippingProfile: JSON.parse(fieldValue(formData, "shippingDraft")) as unknown } : {}),
     ...(formData.has("cashbackPercent") ? {
-      cashbackEnabled: formData.get("cashbackEnabled") === "on",
-      cashbackRateBps: Math.round(Number(formData.get("cashbackPercent")) * 100),
+      cashbackEnabled,
+      cashbackRateBps: !editing || cashbackEnabled ? Math.round(Number(formData.get("cashbackPercent")) * 100) : undefined,
     } : {}),
     ...(formData.has("wimicoinsPercent") ? {
       wimicoinsEnabled: formData.get("wimicoinsEnabled") === "on",
@@ -178,8 +179,8 @@ function productPayload(
     category: optionalValue("category"),
     description: optionalValue("description"),
     ean: optionalValue("ean"),
-    imageAssetId: imageAsset === null && clearEmptyFields ? null : imageAsset?.id,
-    imageUrl: imageAsset === null && clearEmptyFields ? null : imageAsset?.url,
+    imageAssetId: imageAsset === null && editing ? null : imageAsset?.id,
+    imageUrl: imageAsset === null && editing ? null : imageAsset?.url,
     featured: formData.get("featured") === "on" && fieldValue(formData, "status") === "ACTIVE" && imageAsset !== null,
     isPopularPharmacy: formData.get("isPopularPharmacy") === "on",
     name: fieldValue(formData, "name"),

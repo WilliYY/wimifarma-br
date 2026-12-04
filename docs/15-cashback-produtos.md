@@ -123,3 +123,7 @@ Atualizacao de interface em 2026-09-21: botoes e setas do percentual avancam 1 p
 - Migration aplicada e app recriado. Antes/depois: 2 produtos, 0 pedidos, 0 contas, saldo agregado zero; 0 produtos ativados automaticamente.
 - Smoke publicado: home, saude e busca HTTP 200; APIs administrativas e carteira sem login HTTP 401; container healthy, zero reinicializacoes. Busca do produto existente retornou `cashbackEnabled=false` e `cashbackRateBps=200`.
 - Banco PostgreSQL descartavel, tunel SSH, servidor local e capturas temporarias encerrados/removidos. Nenhum cliente ou pedido ficticio foi criado em producao.
+
+## Preservação da taxa inativa — 04/12/2026
+
+Ao editar produto com cashback desativado, o formulário envia a opção desativada e preserva a taxa armazenada. O valor de 1% é enviado quando o ADMIN habilita o benefício, conforme a política vigente. A regressão de navegador verifica a gravação de uma descrição e a habilitação explícita em um catálogo sintético.
