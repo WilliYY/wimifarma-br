@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-04 — Saldo recente das distribuidoras na seleção semanal
+
+A seleção semanal passa a priorizar produtos de distribuidora com saldo literal recente, foto pública, perfil de frete revisado e preço elegível para o checkout. O saldo vincula o GTIN ao fornecedor que determina o preço e o histórico fica fora dos cartões. A rotação, o limite de 200 e o selo baseado em desconto real continuam no fluxo documentado em [Ofertas semanais](ofertas-semanais.md).
+
 ## 2026-12-04 — Solicitação de retirada com confirmação da farmácia
 
 Uma oferta de distribuidor com saldo zero permite solicitar retirada quando passa nas regras de preço, GTIN, tributação, teto e restrições do produto. O backend grava `Order.pickupRequiresConfirmation` e exige pagamento presencial. A equipe confere disponibilidade e valor no painel antes de confirmar a retirada e registrar o pagamento. O horário de atendimento publicado é de 7h30 às 18h30, todos os dias.

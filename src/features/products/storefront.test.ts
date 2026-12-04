@@ -46,10 +46,14 @@ function matchesWhere(row: Record<string, unknown>, where: Record<string, unknow
   return Object.entries(where).every(([key, value]) => {
     if (key === "OR") return (value as Record<string, unknown>[]).some(clause => matchesWhere(row, clause));
     if (key === "AND") return (value as Record<string, unknown>[]).every(clause => matchesWhere(row, clause));
-    if (typeof value !== "object" || value === null) return row[key] === value;
-    const filter = value as { in?: unknown[]; contains?: string; equals?: unknown; path?: string[]; gt?: number | Date; some?: Record<string, unknown> };
+    if (value === null) return row[key] == null;
+    if (typeof value !== "object") return row[key] === value;
+    const filter = value as { in?: unknown[]; contains?: string; equals?: unknown; path?: string[]; gt?: number | Date; gte?: number | Date; lte?: number | Date; not?: null; some?: Record<string, unknown> };
     if (filter.some) return Array.isArray(row[key]) && row[key].some(item => matchesWhere(item as Record<string, unknown>, filter.some!));
-    if (filter.gt !== undefined) return row[key] != null && Number(row[key]) > Number(filter.gt);
+    if (filter.not === null && row[key] == null) return false;
+    if (filter.gt !== undefined && !(row[key] != null && Number(row[key]) > Number(filter.gt))) return false;
+    if (filter.gte !== undefined && !(row[key] != null && Number(row[key]) >= Number(filter.gte))) return false;
+    if (filter.lte !== undefined && !(row[key] != null && Number(row[key]) <= Number(filter.lte))) return false;
     if (filter.in) return filter.in.includes(row[key]);
     if (filter.contains !== undefined) return String(row[key] ?? "").toLowerCase().includes(filter.contains.toLowerCase());
     if (filter.path) return filter.path.reduce<unknown>((current, part) => (current as Record<string, unknown> | null)?.[part], row[key]) === filter.equals;
@@ -63,7 +67,12 @@ async function fixture(rows: object[], brands: Parameters<typeof import("./brand
   const photoChecks: (string | null)[][] = [];
   const isolationLevels: string[] = [];
   let currentRows = rows;
-  const reader = (snapshot?: object[]) => ({ product: {
+  const reader = (snapshot?: object[]) => ({
+    shippingIntegration: { findUnique: async () => ({ settings: {
+      enabled: true, environment: "production", originPostalCode: "87525000", originCity: "Ivaté", originState: "PR",
+      preparationDays: 1, serviceIds: [1, 2], contactEmail: "shipping@example.com",
+    } }) },
+    product: {
     fields: { price: "fixture-price" },
     count: async () => (snapshot ?? currentRows).length,
     findMany: async (input: Record<string, unknown>) => {
@@ -90,16 +99,20 @@ async function fixture(rows: object[], brands: Parameters<typeof import("./brand
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: args.path.endsWith("public-query") ? "export const getPublicCatalogIdentities=async()=>fixture.identities;" : args.path.endsWith("home-photos") ? "export const validatedHomePhotos=async urls=>{fixture.photoChecks.push(urls);return new Set(urls.filter(url=>fixture.validPhotos.includes(url)))};" : "export const getPrisma=()=>fixture.db;" }));
   } }] });
   const loaded = { exports: {} as typeof import("./storefront") };
-  vm.runInNewContext(bundle.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), fixture: { db, validPhotos, photoChecks, identities }, URL });
+  vm.runInNewContext(bundle.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), fixture: { db, validPhotos, photoChecks, identities }, URL, process: { env: {} } });
   return { service: loaded.exports, query: () => query, queries, photoChecks, isolationLevels };
 }
 
-test("vitrine elimina estoque próprio vazio e ofertas sem saldo ou vencidas na consulta de candidatos", async () => {
+const weeklyShippingProfile = { enabled: true, transportReviewed: true, weightGrams: 300,
+  widthCm: 15, heightCm: 10, lengthCm: 24, cargoKinds: ["general"], approvedServiceIds: [1, 2] };
+
+test("vitrine elimina estoque próprio vazio e ofertas sem prova atual na consulta de candidatos", async () => {
   const now = Date.now();
   const base = { status: "ACTIVE", name: "Cosmético sintético", category: "Higiene", price: "20", promotionalPrice: null };
-  const supplier = { ...base, inventorySource: "DISTRIBUTOR", ean: "1234567890128", stock: 0 };
+  const supplier = { ...base, inventorySource: "DISTRIBUTOR", ean: "1234567890128", stock: 0,
+    imageUrl: "/photo.webp", shippingProfile: weeklyShippingProfile };
   const validOffer = { id: "offer", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, available: true,
-    stockQuantity: 4, allocationQuantity: 5, committedQuantity: 0, reservedQuantity: 0,
+    stockQuantity: 20, allocationQuantity: 20, committedQuantity: 0, reservedQuantity: 0,
     observedAt: new Date(now - 60000), validUntil: new Date(now + 3600000) };
   const rows = [
     { ...base, id: "in-store", stock: 3, inventorySource: "PHARMACY" },
@@ -107,22 +120,27 @@ test("vitrine elimina estoque próprio vazio e ofertas sem saldo ou vencidas na 
     { ...supplier, id: "current", supplierOffers: [validOffer] },
     { ...supplier, id: "expired", supplierOffers: [{ ...validOffer, validUntil: new Date(now - 1) }] },
     { ...supplier, id: "unknown", supplierOffers: [{ ...validOffer, stockQuantity: null }] },
-    { ...supplier, id: "reserved", supplierOffers: [{ ...validOffer, reservedQuantity: 4 }] },
+    { ...supplier, id: "reserved", supplierOffers: [{ ...validOffer, reservedQuantity: 20 }] },
+    { ...supplier, id: "observed", supplierOffers: [{ ...validOffer, allocationQuantity: 0, validUntil: new Date(now - 1) }],
+      supplierQuoteObservations: [{ supplier: "ANB", eanNormalized: validOffer.eanNormalized, observedAt: new Date(now - 1000),
+        stockQuantity: 20, evidenceDigest: "a".repeat(64), displayPriceCents: 1000, unitCostCents: null, status: "DISPLAY_PRICE_ONLY" }] },
   ];
-  const { service, queries } = await fixture(rows, [], [], false, true);
+  const { service, queries } = await fixture(rows, [], [], true, true);
   const result = await service.getStorefrontProducts({ offers: true });
-  assert.deepEqual(new Set(result.products.map(product => product.id)), new Set(["in-store", "current"]));
+  assert.deepEqual(new Set(result.products.map(product => product.id)), new Set(["in-store", "current", "observed"]));
+  assert.equal(result.products.find(product => product.id === "observed")?.price, "16.00");
+  assert.ok(result.products.every(product => !("supplierQuoteObservations" in product)));
   const candidates = rows.filter(row => matchesWhere(row, queries[0].where as Record<string, unknown>));
-  assert.deepEqual(candidates.map(row => row.id), ["in-store", "current", "reserved"]);
+  assert.deepEqual(candidates.map(row => row.id), ["in-store", "current", "reserved", "observed"]);
 });
 
 test("ofertas preservam quantidade, preço e contagem quando o saldo muda entre seleção e cartões", async () => {
   const now = Date.now();
   const offer = { id: "offer", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, available: true,
-    stockQuantity: 2, allocationQuantity: 2, committedQuantity: 0, reservedQuantity: 0,
+    stockQuantity: 20, allocationQuantity: 20, committedQuantity: 0, reservedQuantity: 0,
     observedAt: new Date(now - 60000), validUntil: new Date(now + 3600000) };
   const product = { id: "qt-race", name: "Creme sintético", inventorySource: "DISTRIBUTOR", status: "ACTIVE", category: "Higiene",
-    ean: "1234567890128", stock: 0, price: "90.00", promotionalPrice: null, supplierOffers: [offer] };
+    ean: "1234567890128", stock: 0, price: "90.00", promotionalPrice: null, imageUrl: "/photo.webp", shippingProfile: weeklyShippingProfile, supplierOffers: [offer] };
   const after = { ...product, supplierOffers: [{ ...offer, stockQuantity: 0 }] };
   for (const entryPoint of ["getPublicStorefrontProducts", "getStorefrontProducts"] as const) {
     const { service, isolationLevels } = await fixture([product], [], [], false, true, [], [after]);
@@ -400,7 +418,7 @@ test("ofertas usam preço resolvido, PMC atual, disponibilidade e paginação es
   const reference = { version: 1, eanNormalized: "01234567890128", product: "MIP sintético", presentation: "10 MG CT 10 COM", laboratory: "Laboratório sintético", registration: "123", sourceUrl: "https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_sintetica.xlsx/@@download/file", sourceSha256: "a".repeat(64), publishedOn: new Date(now - 86_400_000).toISOString().slice(0, 10), observedAt: new Date(now - 60_000).toISOString(), rates: [{ label: "PMC 20%", cents: 3000 }] };
   const base = { stock: 2, price: "20", promotionalPrice: "10", requiresPrescription: false, isPopularPharmacy: false, activeIngredients: [] };
   const rows: object[] = Array.from({ length: 30 }, (_, index) => ({ ...base, id: `manual-${index}`, name: `Produto ${index}` }));
-  rows.push({ ...base, id: "supplier-pmc", name: "MIP sintético", promotionalPrice: null, inventorySource: "DISTRIBUTOR", ean, cmedReference: reference, catalogClassification: { kind: "MEDICINE", medicineClass: "OTHER", ethical: false, otc: true }, supplierOffers: [{ id: "offer", supplier: "ANB", eanNormalized: reference.eanNormalized, unitCostCents: 1000, substitutionTaxCents: 0, available: true, stockQuantity: 5, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(now - 60_000), validUntil: new Date(now + 3_600_000) }] });
+  rows.push({ ...base, id: "supplier-pmc", name: "MIP sintético", promotionalPrice: null, inventorySource: "DISTRIBUTOR", ean, imageUrl: "/photo.webp", shippingProfile: weeklyShippingProfile, cmedReference: reference, catalogClassification: { kind: "MEDICINE", medicineClass: "OTHER", ethical: false, otc: true }, supplierOffers: [{ id: "offer", supplier: "ANB", eanNormalized: reference.eanNormalized, unitCostCents: 1000, substitutionTaxCents: 0, available: true, stockQuantity: 20, allocationQuantity: 20, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(now - 60_000), validUntil: new Date(now + 3_600_000) }] });
   rows.push(...[
     { id: "expired-pmc", ean, cmedReference: { ...reference, publishedOn: "2020-01-01" }, promotionalPrice: null },
     { id: "unavailable", stock: 0 }, { id: "rx", requiresPrescription: true }, { id: "popular", isPopularPharmacy: true }, { id: "no-discount", promotionalPrice: null },

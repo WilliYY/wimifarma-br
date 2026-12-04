@@ -9,8 +9,11 @@ import { isExplicitInfantCare, type CatalogGroup } from "./home-shortcuts";
 import { catalogGroupNames, catalogSections, matchesCatalogSection, sortCatalogProducts, type CatalogSort } from "./catalog-navigation";
 import { buildProductSearchText, rankProductsForQuery } from "./public-search";
 import { buildPublicBrands, matchingBrandNames, matchesPublicBrand, type PublicBrand } from "./brands";
-import { hasCurrentOfferAvailability, selectWeeklyOffers, weeklyOfferDiscount } from "@/features/offers/weekly-selection";
+import { hasCurrentOfferAvailability, selectWeeklyOffers, weeklyOfferDiscount, weeklySupplierConfidence, WEEKLY_STOCK_OBSERVATION_STATUSES, WEEKLY_SUPPLIER_STOCK_MAX_AGE, WEEKLY_SUPPLIER_STOCK_MIN } from "@/features/offers/weekly-selection";
 import { catalogCandidateSelect, projectCatalogCandidate } from "./catalog-projection";
+import { SHIPPING_INTEGRATION_ID } from "@/features/shipping/integration";
+import { shippingSettingsSchema } from "@/features/shipping/schema";
+import { getCorreiosCheckoutConfig } from "@/features/shipping/correios-checkout";
 import type { PublicCatalogIdentity } from "@/features/catalog-identities/types";
 
 export const PAGE_SIZE = 24;
@@ -54,7 +57,7 @@ export function catalogPageHref(path: string, page: number) {
 }
 
 export type StorefrontOptions = { page?: number; categories?: string[]; offers?: boolean; group?: CatalogGroup; sort?: CatalogSort; brand?: string; section?: string; query?: string };
-type StorefrontReader = Pick<Prisma.TransactionClient, "product">;
+type StorefrontReader = Pick<Prisma.TransactionClient, "product" | "shippingIntegration">;
 
 async function storefrontLookups({ group, brand }: StorefrontOptions) {
   const groupedNames = group ? catalogGroupNames(await getPublicCategories(), group) : undefined;
@@ -73,16 +76,31 @@ async function getCommercialStorefrontProducts(options: StorefrontOptions, snaps
   ]) : [];
   const where: Prisma.ProductWhereInput = { status: "ACTIVE", ...(categories ? { category: { in: categories } } : {}), ...(brandNames ? { brand: { in: brandNames } } : {}), ...(group ? { OR: [{ category: { in: groupedNames } }, ...(group === "medicines" ? [{ catalogClassification: { path: ["kind"], equals: "MEDICINE" } }] : []), ...infantCandidates] } : {}) };
   const now = Date.now();
-  // The weekly showcase only needs rows with a possible current source.
-  // Commerce still checks identity, allocation, pricing and logistics.
+  const stockEvidenceWindow = new Date(now - WEEKLY_SUPPLIER_STOCK_MAX_AGE);
+  const stockEvidence = {
+    stockQuantity: { not: null }, status: { in: [...WEEKLY_STOCK_OBSERVATION_STATUSES] },
+    observedAt: { gte: new Date(now - 7 * 86_400_000), lte: new Date(now) }, evidenceDigest: { not: null },
+  } satisfies Prisma.SupplierQuoteObservationWhereInput;
+  // Only candidates with a current offer or recent literal stock need projection.
   const weeklyCandidates: Prisma.ProductWhereInput = {
-    status: "ACTIVE",
+    status: "ACTIVE", deletedAt: null,
     OR: [
       { inventorySource: "PHARMACY", stock: { gt: 0 } },
-      { inventorySource: "DISTRIBUTOR", supplierOffers: { some: { available: true, stockQuantity: { gt: 0 }, validUntil: { gt: new Date(now) } } } },
+      { inventorySource: "DISTRIBUTOR", supplierOffers: { some: { available: true, stockQuantity: { gte: WEEKLY_SUPPLIER_STOCK_MIN } } }, OR: [
+        { supplierOffers: { some: { available: true, stockQuantity: { gte: WEEKLY_SUPPLIER_STOCK_MIN }, validUntil: { gt: new Date(now) } } } },
+        { supplierQuoteObservations: { some: { ...stockEvidence, observedAt: { gte: stockEvidenceWindow, lte: new Date(now) },
+          stockQuantity: { gte: WEEKLY_SUPPLIER_STOCK_MIN } } } },
+      ] },
     ],
   };
-  const rows = await prisma.product.findMany({ where: offers ? weeklyCandidates : where, select: { ...catalogCandidateSelect, searchText: Boolean(query), cmedReference: offers } });
+  const rows = await prisma.product.findMany({ where: offers ? weeklyCandidates : where, select: {
+    ...catalogCandidateSelect, searchText: Boolean(query), cmedReference: offers, imageUrl: offers,
+    supplierQuoteObservations: offers ? { where: stockEvidence, select: { eanNormalized: true, supplier: true, observedAt: true,
+      stockQuantity: true, evidenceDigest: true, displayPriceCents: true, unitCostCents: true, status: true } } : false,
+  } });
+  const shipping = offers ? await prisma.shippingIntegration.findUnique({ where: { id: SHIPPING_INTEGRATION_ID }, select: { settings: true } }) : null;
+  const settings = shippingSettingsSchema.safeParse(shipping?.settings);
+  const correiosEnabled = offers && Boolean(getCorreiosCheckoutConfig());
   const brandRows = brand !== undefined ? rows.filter(item => matchesPublicBrand(item, brand)) : rows;
   const groupRows = offers && group ? brandRows.filter(item => groupedNames?.includes(item.category ?? "")
     || (group === "medicines" && (item.catalogClassification as { kind?: string } | null)?.kind === "MEDICINE")
@@ -90,7 +108,13 @@ async function getCommercialStorefrontProducts(options: StorefrontOptions, snaps
   const groupedRows = group === "beauty" ? groupRows.filter(item => (item.catalogClassification as { kind?: string } | null)?.kind !== "MEDICINE"
     && !item.requiresPrescription && !item.isPopularPharmacy && (!item.prescriptionType || item.prescriptionType === "UNREVIEWED"))
     : group === "baby" ? groupRows.filter(item => groupedNames?.includes(item.category ?? "") || isExplicitInfantCare(item)) : groupRows;
-  const saleRows = (offers ? rows : groupedRows).filter(item => !offers || hasCurrentOfferAvailability(item, now)).map(item => projectCatalogCandidate(item, now));
+  const saleRows = (offers ? rows : groupedRows).flatMap(item => {
+    const supplierConfidence = offers && item.inventorySource === "DISTRIBUTOR" ? weeklySupplierConfidence(item, now, settings.data ?? null, correiosEnabled) : 0;
+    if (offers && (item.inventorySource === "DISTRIBUTOR" ? supplierConfidence === 0 : !hasCurrentOfferAvailability(item, now))) return [];
+    const { supplierQuoteObservations: _stockHistory, ...candidate } = item;
+    void _stockHistory;
+    return [{ ...projectCatalogCandidate(candidate, now), supplierConfidence }];
+  });
   const saleById = new Map(saleRows.map(item => [item.id, item]));
   const offerRows = offers ? selectWeeklyOffers(saleRows, new Date(now)) : [];
   const offerIds = new Set(offerRows.map(item => item.id));

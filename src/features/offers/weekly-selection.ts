@@ -3,8 +3,19 @@ import { brasiliaDay, dailyRank } from "@/features/products/home-collections";
 import { groupCategoryNames } from "@/features/products/home-shortcuts";
 import { classificationIsConsistent, readClassification } from "@/features/products/catalog-operations";
 import { isDiscountedOffer } from "./daily-rotation";
+import { publicProductImageUrl } from "@/features/product-images/private-supplier-policy";
+import { pixDiscountCents } from "@/features/payments/pix-discount";
+import { permittedShippingServices, requiresPharmacyShippingSupport } from "@/features/shipping/eligibility";
+import { correiosCheckoutServiceCodes } from "@/features/shipping/correios-checkout";
+import { isKnownShippingService } from "@/features/shipping/cargo-policy";
+import { shippingProfileSchema, type ShippingSettings } from "@/features/shipping/schema";
+import { prescriptionTypes } from "@/features/products/purchase-policy";
 
 export const WEEKLY_OFFER_TARGET = 200;
+const dayMs = 86_400_000;
+export const WEEKLY_SUPPLIER_STOCK_MIN = 10;
+export const WEEKLY_SUPPLIER_STOCK_MAX_AGE = 3 * dayMs;
+export const WEEKLY_STOCK_OBSERVATION_STATUSES = ["DISPLAY_PRICE_ONLY", "UNAVAILABLE", "APPLIED", "DROP_WITHIN_TOLERANCE", "DROP_BASE_KEPT", "WITHDRAWN"] as const;
 
 /** Monday's local calendar date, independent of the server timezone. */
 export function brasiliaWeek(date: Date) {
@@ -22,10 +33,76 @@ export function hasCurrentOfferAvailability(product: CommerceProduct, now: numbe
   return Boolean(resolveSupplierOffer({ ...product, supplierDemandAllowed: false, supplierOffers: [pricedOffer] }, 1, now));
 }
 
+type WeeklyStockObservation = {
+  supplier: string;
+  eanNormalized: string;
+  observedAt: Date;
+  stockQuantity: number | null;
+  evidenceDigest: string | null;
+  displayPriceCents: number | null;
+  unitCostCents: number | null;
+  status: string;
+};
+
+function isWeeklyStockObservation(observation: WeeklyStockObservation) {
+  return WEEKLY_STOCK_OBSERVATION_STATUSES.some(status => status === observation.status)
+    && /^[a-f0-9]{64}$/.test(observation.evidenceDigest ?? "")
+    && Number.isSafeInteger(observation.stockQuantity) && observation.stockQuantity! >= 0;
+}
+
+/** Confidence applies only to the supplier currently used to calculate the checkout price. */
+export function weeklySupplierConfidence(product: CommerceProduct & {
+  category?: string | null;
+  supplierQuoteObservations?: readonly WeeklyStockObservation[];
+}, now: number, settings: ShippingSettings | null, correiosEnabled: boolean) {
+  if (product.inventorySource !== "DISTRIBUTOR" || !publicProductImageUrl(product) ||
+    !settings?.enabled || settings.environment !== "production") return 0;
+  const shipping = shippingProfileSchema.safeParse(product.shippingProfile);
+  const shippingProduct = {
+    ...product, name: product.name ?? "", category: product.category ?? null, requiresPrescription: product.requiresPrescription ?? false,
+    isPopularPharmacy: product.isPopularPharmacy ?? false, prescriptionType: prescriptionTypes.find(type => type === product.prescriptionType),
+  };
+  if (!shipping.success || !shipping.data.enabled || requiresPharmacyShippingSupport(shippingProduct) ||
+    !shipping.data.cargoKinds?.length || shipping.data.cargoKinds.includes("unspecified")) return 0;
+  const configuredServices = settings.serviceIds.filter(id => isKnownShippingService(id) && shipping.data.approvedServiceIds?.includes(id));
+  if (!permittedShippingServices(configuredServices, [shippingProduct]).length &&
+    !(correiosEnabled && shipping.data.approvedCorreiosServiceCodes?.length &&
+      correiosCheckoutServiceCodes(settings, [shippingProduct]).length)) return 0;
+
+  const offer = resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, 1, now);
+  if (!offer || offer.stockQuantity === null) return 0;
+  const committed = offer.reservedQuantity + offer.committedQuantity;
+  const balance = offer.stockQuantity - committed;
+  if (balance < WEEKLY_SUPPLIER_STOCK_MIN) return 0;
+  const observations = (product.supplierQuoteObservations ?? []).filter(row => row.supplier === offer.supplier
+    && row.eanNormalized === offer.eanNormalized && row.observedAt.getTime() >= now - 7 * dayMs
+    && row.observedAt.getTime() <= now && isWeeklyStockObservation(row))
+    .sort((left, right) => right.observedAt.getTime() - left.observedAt.getTime());
+  const latest = observations[0];
+  const freshAllocatedOffer = !latest || latest.observedAt < new Date(offer.observedAt)
+    ? hasCurrentOfferAvailability(product, now) : false;
+  if (freshAllocatedOffer) return 3;
+  if (!latest || latest.observedAt.getTime() < now - WEEKLY_SUPPLIER_STOCK_MAX_AGE ||
+    latest.stockQuantity! - committed < WEEKLY_SUPPLIER_STOCK_MIN) return 0;
+
+  // Screen prices never set the selling price. They can flag offers for review.
+  const observedPrice = latest.displayPriceCents ?? latest.unitCostCents;
+  if (!Number.isSafeInteger(observedPrice) || observedPrice! < 1 ||
+    observedPrice! >= offer.unitPriceCents - pixDiscountCents(offer.unitPriceCents)) return 0;
+
+  const recentShortage = observations.some(row => row.stockQuantity === 0 && row.observedAt.getTime() >= now - dayMs);
+  if (latest.observedAt.getTime() < now - dayMs || recentShortage) return 1;
+  const ampleBalance = Math.min(balance, latest.stockQuantity! - committed) >= 50;
+  const consecutivePositiveDays = !observations.some(row => row.stockQuantity === 0)
+    && observations.some(row => row.stockQuantity! >= WEEKLY_SUPPLIER_STOCK_MIN
+      && brasiliaDay(row.observedAt) !== brasiliaDay(latest.observedAt));
+  return ampleBalance || consecutivePositiveDays ? 3 : 2;
+}
+
 type WeeklyProduct = {
   id: string; stock: number; price: string; promotionalPrice: string | null;
   requiresPrescription?: boolean; prescriptionType?: string; isPopularPharmacy?: boolean;
-  category?: string | null; catalogClassification?: unknown;
+  category?: string | null; catalogClassification?: unknown; supplierConfidence?: number;
 };
 
 function hasMedicineCategory(product: WeeklyProduct) {
@@ -73,8 +150,11 @@ export function selectWeeklyOffers<T extends WeeklyProduct>(products: readonly T
     }
     return [...mixed, ...rotate(others)];
   };
+  const chooseByStockConfidence = (rows: T[]) => [3, 2, 1, 0]
+    .flatMap(confidence => choose(rows.filter(row => (row.supplierConfidence ?? 0) === confidence)));
   // Real promotions stay ahead of the products selected at their current price.
-  return [...choose(eligible.filter(isDiscountedOffer)), ...choose(eligible.filter(product => !isDiscountedOffer(product)))].slice(0, WEEKLY_OFFER_TARGET);
+  return [...chooseByStockConfidence(eligible.filter(isDiscountedOffer)),
+    ...chooseByStockConfidence(eligible.filter(product => !isDiscountedOffer(product)))].slice(0, WEEKLY_OFFER_TARGET);
 }
 
 /** Public claim from the unfiltered weekly selection. A fractional discount never rounds up. */

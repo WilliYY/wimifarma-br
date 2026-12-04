@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brasiliaWeek, selectWeeklyOffers, hasCurrentOfferAvailability, weeklyOfferDiscount } from "./weekly-selection";
+import { brasiliaWeek, selectWeeklyOffers, hasCurrentOfferAvailability, weeklyOfferDiscount, weeklySupplierConfidence } from "./weekly-selection";
 
 const date = new Date("2026-12-01T15:00:00Z");
 const product = (id: string) => ({ id, stock: 2, price: "20", promotionalPrice: null as string | null });
@@ -98,4 +98,60 @@ test("o selo usa o desconto real da seleção sem arredondar para 90 nem anuncia
   assert.equal(weeklyOfferDiscount([generic90, unidentifiedMedicine, product("current"), soldOut]), null);
   assert.equal(weeklyOfferDiscount([generic90, almost90, soldOut]), 89);
   assert.equal(weeklyOfferDiscount([exactly90]), 90);
+});
+
+test("saldo recente do fornecedor que define o preço qualifica mesmo após vencer a cotação antiga", () => {
+  const now = date.getTime();
+  const ean = "01234567890128";
+  const offer = { id: "anb", supplier: "ANB", eanNormalized: ean, unitCostCents: 1000,
+    available: true, stockQuantity: 30, allocationQuantity: 0, reservedQuantity: 1, committedQuantity: 0,
+    observedAt: new Date(now - 8 * 86400000), validUntil: new Date(now - 7 * 86400000) };
+  const row = { ...product("supplier"), inventorySource: "DISTRIBUTOR" as const, ean, supplierOffers: [offer],
+    imageUrl: "/produtos/fixture.webp",
+    shippingProfile: { enabled: true, transportReviewed: true, weightGrams: 250, widthCm: 15, heightCm: 10, lengthCm: 24,
+      cargoKinds: ["general"], approvedServiceIds: [1, 2] },
+    supplierQuoteObservations: [
+      { eanNormalized: ean, supplier: "ANB", observedAt: new Date(now - 60000), stockQuantity: 30,
+        displayPriceCents: 1000, unitCostCents: null, evidenceDigest: "a".repeat(64), status: "DISPLAY_PRICE_ONLY" },
+    ] };
+  const latest = row.supplierQuoteObservations[0];
+  const settings = { enabled: true, environment: "production" as const, originPostalCode: "87525000",
+    originCity: "Ivaté", originState: "PR" as const, postingLocations: [], preparationDays: 1,
+    serviceIds: [1, 2], contactEmail: "shipping@example.com" };
+  const evaluate = (product: Parameters<typeof weeklySupplierConfidence>[0]) => weeklySupplierConfidence(product, now, settings, false);
+  const score = evaluate(row);
+  assert.ok(score > 0);
+  const days = { ...row, supplierQuoteObservations: [latest, { ...latest, observedAt: new Date(now - 86400000), evidenceDigest: "b".repeat(64) }] };
+  assert.ok(evaluate(days) > score);
+  const recentShortage = { ...latest, observedAt: new Date(now - 120000), stockQuantity: 0, status: "UNAVAILABLE" };
+  assert.ok(evaluate({ ...row, supplierQuoteObservations: [latest, recentShortage] }) < score);
+  for (const evidence of [{ ...latest, observedAt: new Date(now - 4 * 86400000) },
+    { ...latest, stockQuantity: null }, { ...latest, stockQuantity: 2 },
+    { ...latest, displayPriceCents: 1700 }, { ...latest, supplier: "PROFARMA" },
+    { ...latest, eanNormalized: "07891150098702" }, { ...latest, evidenceDigest: null }]) {
+    assert.equal(evaluate({ ...row, supplierQuoteObservations: [evidence] }), 0);
+  }
+  assert.equal(evaluate({ ...row, supplierQuoteObservations: [
+    latest, { ...latest, observedAt: new Date(now), stockQuantity: 0, status: "UNAVAILABLE" },
+  ] }), 0);
+  assert.equal(evaluate({ ...row, imageUrl: null }), 0);
+  assert.equal(evaluate({ ...row, shippingProfile: { ...row.shippingProfile, enabled: false } }), 0);
+  assert.equal(evaluate({ ...row, name: "Desodorante aerossol", shippingProfile: { ...row.shippingProfile, cargoKinds: ["aerosol"] } }), 0);
+  assert.equal(evaluate({ ...row, shippingProfile: { ...row.shippingProfile, approvedServiceIds: undefined } }), 0);
+  assert.equal(weeklySupplierConfidence(row, now, { ...settings, serviceIds: [3] }, false), 0);
+  assert.equal(weeklySupplierConfidence(row, now, { ...settings, enabled: false }, false), 0);
+  const directOnly = { ...row, shippingProfile: { ...row.shippingProfile, approvedServiceIds: [], approvedCorreiosServiceCodes: ["03298"] } };
+  assert.equal(evaluate(directOnly), 0);
+  assert.ok(weeklySupplierConfidence(directOnly, now, settings, true) > 0);
+  assert.equal(evaluate({ ...row, supplierOffers: [{ ...offer, stockQuantity: 0 }] }), 0);
+  assert.equal(evaluate({ ...row, supplierOffers: [offer, { ...offer, id: "pf", supplier: "PROFARMA", unitCostCents: 900, substitutionTaxCents: 0 }] }), 0);
+});
+
+test("complementos priorizam distribuidoras com histórico mais estável sem tirar promoções reais", () => {
+  const promotion = { ...product("promotion"), promotionalPrice: "15" };
+  const local = product("local");
+  const stable = { ...product("stable"), supplierConfidence: 3 };
+  const fresh = { ...product("fresh"), supplierConfidence: 2 };
+  assert.deepEqual(selectWeeklyOffers([fresh, stable, local, promotion], date).map(row => row.id),
+    ["promotion", "stable", "fresh", "local"]);
 });
