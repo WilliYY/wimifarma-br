@@ -13,9 +13,9 @@ test("product page keeps product, related cards and details without public revie
     "next/navigation": "export function notFound(){throw new Error('Unexpected notFound')}",
     "@/lib/prisma": "export const getPrisma=()=>fixture.db;",
     "@/features/auth/auth": "export const auth=async()=>{fixture.authCalls++;return null;};",
-    "@/features/supplier-catalog/commerce": "export const supplierOfferInclude={};export const toSaleProduct=p=>p;",
+    "@/features/supplier-catalog/commerce": "export const supplierOfferInclude={};export const toSaleProduct=p=>p;export const toPickupSaleProduct=p=>fixture.pickup ? {...p, price:'12.50', stock:99, pickupRequiresConfirmation:true} : {...p, pickupRequiresConfirmation:false};",
     "@/components/site/product-image-viewer": "import React from 'react';export const ProductImageViewer=()=>React.createElement('div',{'data-gallery':true});",
-    "@/components/site/product-purchase-panel": "import React from 'react';export const ProductPurchasePanel=p=>React.createElement('div',{'data-purchase-panel':true,'data-cart-name':p.product.name});",
+    "@/components/site/product-purchase-panel": "import React from 'react';export const ProductPurchasePanel=p=>React.createElement('div',{'data-purchase-panel':true,'data-cart-name':p.product.name,'data-cart-pickup':String(p.product.pickupRequiresConfirmation),'data-cart-price':p.product.unitPriceCents});",
     "@/components/site/product-quantity": "export const ProductQuantityProvider=p=>p.children;",
     "@/components/site/product-share-button": "export const ProductShareButton=()=>null;",
     "@/components/site/product-payment-methods": "export const ProductPaymentMethods=()=>null;",
@@ -49,7 +49,7 @@ test("product page keeps product, related cards and details without public revie
   };
   const selectedProductFields: Array<Record<string, unknown>> = [];
   const fixture = {
-    authCalls: 0, reviewReads: 0,
+    authCalls: 0, reviewReads: 0, pickup: false,
     db: {
       product: {
         findFirst: async ({ select }: { select: Record<string, unknown> }) => { selectedProductFields.push(select); return product; },
@@ -170,4 +170,12 @@ test("product page keeps product, related cards and details without public revie
   Object.assign(product, { name: "Dorilax DT 450 mg + 50 mg + 35 mg 12 comprimidos", activeIngredients: ["CITRATO DE ORFENADRINA", "CAFEÍNA ANIDRA", "PARACETAMOL"] });
   const dorilaxHtml = renderToStaticMarkup(await loaded.exports.default({ params: Promise.resolve({ slug: product.slug }) }));
   assert.match(dorilaxHtml, /Paracetamol 450 mg \+ Cafeína anidra 50 mg \+ Citrato de orfenadrina 35 mg/);
+
+  fixture.pickup = true;
+  Object.assign(product, { stock: 0, price: "10.00", inventorySource: "DISTRIBUTOR" });
+  const pickupHtml = renderToStaticMarkup(await loaded.exports.default({ params: Promise.resolve({ slug: product.slug }) }));
+  assert.match(pickupHtml, /data-cart-pickup="true" data-cart-price="1250"/);
+  assert.doesNotMatch(pickupHtml, /Preparação prevista até|Pix com 3%/);
+  assert.match(pickupHtml, /https:\/\/schema.org\/OutOfStock/);
+  assert.doesNotMatch(pickupHtml, /https:\/\/schema.org\/InStock/);
 });
