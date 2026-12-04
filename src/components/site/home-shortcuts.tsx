@@ -93,10 +93,12 @@ export function HomeShortcuts({ items }: { items: HomeShortcutItem[] }) {
       >
         {items.map(item => {
           const Icon = shortcutIcons[item.id];
+          const offerDiscount = item.id === "offers" && typeof item.offerDiscountPercent === "number"
+            && Number.isFinite(item.offerDiscountPercent) && item.offerDiscountPercent > 0 ? item.offerDiscountPercent : null;
           return (
             <li data-visible="false" key={item.id}>
               <Link
-                aria-label={item.label}
+                aria-label={offerDiscount ? `${item.label} com até ${offerDiscount}% de desconto` : item.label}
                 className={`${styles.link}${item.id === "offers" ? ` ${styles.offer}` : ""}`}
                 draggable={false}
                 href={item.href}
@@ -112,7 +114,10 @@ export function HomeShortcuts({ items }: { items: HomeShortcutItem[] }) {
                   <span className={styles.ring} data-category-ring />
                   <span className={styles.ring} data-category-ring />
                   <span className={styles.ring} data-category-ring />
-                  <Icon size={32} strokeWidth={1.6} />
+                  {offerDiscount ? <span className={styles.discount}>
+                    <span className={styles.discountLabel}>Até</span>
+                    <span className={styles.discountValue}>{offerDiscount}%</span>
+                  </span> : <Icon size={32} strokeWidth={1.6} />}
                 </span>
                 <span className={styles.label}>
                   {item.id === "offers" ? <>

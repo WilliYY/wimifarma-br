@@ -9,7 +9,7 @@ import { isExplicitInfantCare, type CatalogGroup } from "./home-shortcuts";
 import { catalogGroupNames, catalogSections, matchesCatalogSection, sortCatalogProducts, type CatalogSort } from "./catalog-navigation";
 import { buildProductSearchText, rankProductsForQuery } from "./public-search";
 import { buildPublicBrands, matchingBrandNames, matchesPublicBrand, type PublicBrand } from "./brands";
-import { hasCurrentOfferAvailability, selectWeeklyOffers } from "@/features/offers/weekly-selection";
+import { hasCurrentOfferAvailability, selectWeeklyOffers, weeklyOfferDiscount } from "@/features/offers/weekly-selection";
 import { catalogCandidateSelect, projectCatalogCandidate } from "./catalog-projection";
 import type { PublicCatalogIdentity } from "@/features/catalog-identities/types";
 
@@ -118,6 +118,12 @@ async function getCommercialStorefrontProducts(options: StorefrontOptions, snaps
     offerNavigation: offers ? { categories: offerCategories, sections: availableCatalogSections(scopeRows, offerCategories), browseLinks } : undefined,
     // These are the full category/brand rows, before subsection and pagination, never just the visible page.
     categorySections: categories ? availableCatalogSections(scopeRows, categories.map(name => ({ name }))) : undefined };
+}
+
+/** Uses the same global selection as /ofertas, with no card or media hydration. */
+export async function getWeeklyOfferDiscount() {
+  const { products } = await getCommercialStorefrontProducts({ offers: true });
+  return weeklyOfferDiscount(products);
 }
 
 /** Existing commerce callers (home, offers, brands) retain their Product contract. */

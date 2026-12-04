@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { brasiliaWeek, selectWeeklyOffers, hasCurrentOfferAvailability } from "./weekly-selection";
+import { brasiliaWeek, selectWeeklyOffers, hasCurrentOfferAvailability, weeklyOfferDiscount } from "./weekly-selection";
 
 const date = new Date("2026-12-01T15:00:00Z");
 const product = (id: string) => ({ id, stock: 2, price: "20", promotionalPrice: null as string | null });
@@ -64,4 +64,38 @@ test("PMC isolado não é promoção e fica depois do desconto real da loja", ()
     assert.equal(selectWeeklyOffers([...referenceRows, promotion], observedAt)[0].id, "promotion");
   }
   assert.equal(JSON.stringify([referenceOnly, promotion]), before);
+});
+
+const perfume = { kind: "PERFUMERY", medicineClass: "UNCLASSIFIED", ethical: false, otc: false };
+const generic = { kind: "MEDICINE", medicineClass: "GENERIC", ethical: false, otc: true };
+
+test("mistura genéricos isentos e perfumaria entre ofertas equivalentes e limita a seleção a 200", () => {
+  const other = Array.from({ length: 230 }, (_, i) => product(`other-${i}`));
+  const perfumery = Array.from({ length: 230 }, (_, i) => ({ ...product(`perfume-${i}`), catalogClassification: perfume }));
+  const generics = Array.from({ length: 40 }, (_, i) => ({ ...product(`generic-${i}`), catalogClassification: generic }));
+  const prescription = { ...product("rx"), catalogClassification: { ...generic, otc: false }, requiresPrescription: true };
+  const ambiguousGeneric = { ...product("unclassified-generic"), category: "Genéricos", promotionalPrice: "1" };
+  const promotion = { ...product("real-promotion"), promotionalPrice: "12" };
+  const rows = [...other, ...perfumery, ...generics, prescription, ambiguousGeneric, promotion];
+  const result = selectWeeklyOffers(rows, date);
+  assert.equal(result.length, 200);
+  assert.equal(result[0].id, "real-promotion");
+  assert.deepEqual(result.slice(1, 5).map(item => item.id.split("-")[0]), ["generic", "perfume", "generic", "perfume"]);
+  assert.equal(result.filter(item => item.id.startsWith("generic-")).length, 40);
+  assert.ok(result.slice(1).every(item => /^(generic|perfume)-/.test(item.id)));
+  assert.deepEqual(selectWeeklyOffers(rows.slice().reverse(), date), result);
+  const nextWeek = selectWeeklyOffers(rows, new Date("2026-12-07T03:00:00Z"));
+  const previous = new Set(result.map(item => item.id));
+  assert.ok(nextWeek.some(item => !previous.has(item.id)));
+});
+
+test("o selo usa o desconto real da seleção sem arredondar para 90 nem anunciar medicamentos", () => {
+  const generic90 = { ...product("generic"), promotionalPrice: "1", catalogClassification: generic };
+  const unidentifiedMedicine = { ...product("unconfirmed"), promotionalPrice: "1", category: "Genéricos" };
+  const almost90 = { ...product("almost"), price: "100", promotionalPrice: "10.01", catalogClassification: perfume };
+  const exactly90 = { ...almost90, id: "exact", promotionalPrice: "10" };
+  const soldOut = { ...exactly90, id: "sold-out", stock: 0, promotionalPrice: "1" };
+  assert.equal(weeklyOfferDiscount([generic90, unidentifiedMedicine, product("current"), soldOut]), null);
+  assert.equal(weeklyOfferDiscount([generic90, almost90, soldOut]), 89);
+  assert.equal(weeklyOfferDiscount([exactly90]), 90);
 });

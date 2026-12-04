@@ -15,3 +15,9 @@ Validação: `src/features/offers/weekly-selection.test.ts` cobre virada de sema
 ### Referência PMC e prioridade — 03/12/2026
 
 A prioridade de promoção considera somente a redução real do preço cadastrado para o preço promocional. PMC isolado não torna o produto uma promoção: o candidato conserva a prioridade de preço atual, abaixo das promoções reais, respeitando todos os demais critérios de disponibilidade. O PMC elegível é identificado como “PMC de referência”, sem percentual OFF ou riscado.
+
+### Genéricos, perfumaria e selo da página inicial — 04/12/2026
+
+Dentro das promoções e dos itens no preço atual, a seleção alterna genéricos classificados como isentos de prescrição e perfumaria. Os demais itens elegíveis completam o espaço de cada grupo. A rotação segue o calendário de Brasília e as regras de estoque, alocação e preço continuam em vigor.
+
+O atalho da página inicial calcula o maior desconto percentual sobre o preço regular dos produtos da seleção semanal que não sejam medicamentos. O selo arredonda para baixo e aparece apenas com redução real de pelo menos 1%. Sem desconto elegível, aparece o ícone anterior. O percentual varia com preço, vigência e disponibilidade e não depende do PMC nem de desconto de pagamento.
