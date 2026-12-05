@@ -1,5 +1,15 @@
 # 42 - Revisão de segurança
 
+## cross-spawn no lockfile — 04/12/2026
+
+O [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f) afeta `cross-spawn` 7.x anterior a 7.1.1 e versões anteriores a 6.0.8. O lockfile tinha uma única resolução, 7.1.0, usada por ESLint e `foreground-child`, ambos com faixa `^7.0.6`.
+
+`npm update cross-spawn --package-lock-only --ignore-scripts --no-audit --no-fund` atualizou somente essa resolução para 7.1.2, dentro das faixas existentes. Não foi necessário alterar `package.json`, adicionar dependência ou criar override. A [versão 7.1.2](https://github.com/moxystudio/node-cross-spawn/releases/tag/v7.1.2) também corrige a resolução de caminhos de arquivos batch no Windows.
+
+As auditorias foram executadas pelo executor oficial de temporários, com cache isolado: `npm audit --omit=dev --audit-level=high --json` retornou zero vulnerabilidades; `npm audit --audit-level=critical --json` retornou um alerta **low** em `minimatch` (faixa 11.0.6–11.0.9, [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)), sem alertas moderate, high ou critical. O alerta residual permanece registrado e não foi corrigido nesta atualização pontual.
+
+O `node_modules` deste worktree é uma junction compartilhada e foi preservado; a cópia instalada ainda contém `cross-spawn` 7.0.6. A correção está no lockfile e exige instalação limpa pelo fluxo de CI/build antes de comprovar o artefato atualizado. Não houve PoC, instalação local, publicação ou alteração de produção nesta verificação.
+
 ## Dependências transitivas — 01/12/2026
 
 A auditoria pré-publicação identificou os dois avisos abaixo. O lockfile atualiza as versões dentro das faixas aceitas pelos dependentes. O manifesto continua com as mesmas dependências e as mesmas faixas.
