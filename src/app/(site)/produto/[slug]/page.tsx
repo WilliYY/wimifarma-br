@@ -110,7 +110,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const product = normalizeVerifiedMedicineProduct(record);
   const imageUrl = publicProductImageUrl(product);
   const images = imageUrl ? [imageUrl, ...publicProductImageUrls(product)] : undefined;
-  const description = buildProductMetaDescription({ ...product, description: buildPublicProductDescription(product) });
+  const description = buildProductMetaDescription({ ...product, description: buildPublicProductDescription({ ...product, slug }) });
   const productUrl = `/produto/${encodeURIComponent(slug)}`;
   return {
     alternates: { canonical: productUrl },

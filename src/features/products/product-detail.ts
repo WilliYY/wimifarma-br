@@ -53,7 +53,11 @@ function finishMetaDescription(value: string) {
 
   const lastSpace = clipped.lastIndexOf(" ");
   const safeCut = lastSpace >= 100 ? lastSpace : clipped.length;
-  return `${clipped.slice(0, safeCut).replace(/[,:;\-\s]+$/g, "")}.`;
+  const shortened = clipped.slice(0, safeCut).replace(/[,:;\-\s]+$/g, "");
+  if (clipped[lastSentenceEnd + 1] === " " && /\s(?:as?|os?|e|ou)$/.test(shortened)) {
+    return clipped.slice(0, lastSentenceEnd + 1);
+  }
+  return `${shortened}.`;
 }
 
 export function buildProductMetaDescription({ brand, description, name }: ProductMetaDescriptionInput) {

@@ -112,3 +112,29 @@ test("nome, variante e unidade cadastrados continuam na descrição geral", () =
   assert.match(text, /Neutrogena/);
   assert.doesNotMatch(text, /40 ml|sem cor/i);
 });
+
+test("corrige só a apresentação comprovada do esfoliante NIVEA e respeita descrição manual", () => {
+  const product = {
+    ...importedProduct,
+    name: "Esfoliante Corporal Nivea para Banho 204 g",
+    brand: "Nivea",
+    ean: "04005808808243",
+    description: "ESFOL NIVEA CORPORAL 200G, marca Nivea, conforme a apresentação identificada pelo EAN. Confira o rótulo, o modo de uso e as advertências da embalagem antes de utilizar. Conserve conforme as orientações do fabricante.",
+  };
+  assert.match(buildPublicProductDescription(product), /bisnaga de 204 g, com pérolas de vitamina E/);
+  assert.doesNotMatch(buildPublicProductDescription({ ...product, ean: "4005808808244" }), /pérolas de vitamina E/);
+  assert.equal(buildPublicProductDescription({ ...product, description: "Texto revisado da loja." }), "Texto revisado da loja.");
+});
+
+test("corrige o texto estrangeiro só na ficha brasileira de KitKat sem EAN", () => {
+  const product = {
+    name: "Kit Kat Milk Chocolate Wafer Bar",
+    brand: "Kit Kat",
+    ean: null,
+    slug: "kit-kat-milk-chocolate-wafer-bar",
+    description: "Kit Kat Milk Chocolate Wafer Bar é uma barra de wafer crocante coberta com chocolate ao leite, um produto de confeitaria para consumo, fabricado pela Nestlé globalmente ou The Hershey Company nos EUA.",
+  };
+  assert.equal(buildPublicProductDescription(product), "Barra KitKat da Nestlé, com wafer crocante coberto por chocolate ao leite.");
+  assert.equal(buildPublicProductDescription({ ...product, slug: "kit-kat-importado" }), product.description);
+  assert.equal(buildPublicProductDescription({ ...product, description: "Descrição revisada." }), "Descrição revisada.");
+});

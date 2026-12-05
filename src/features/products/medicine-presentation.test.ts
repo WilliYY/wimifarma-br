@@ -75,3 +75,23 @@ test("unidade compartilhada ou incompleta não esconde associação com componen
     assert.ok(medicineCompositionImportIssue({ name, activeIngredients: ["PARACETAMOL", "CAFEÍNA"], description: "Paracetamol 450 mg + Cafeína 50 mg." }), name);
   }
 });
+
+test("especifica os frascos gotejadores Predsim sem alterar a composição ou uma revisão manual", () => {
+  for (const [ean, strength, variant] of [["07891142177124", 11, ""], ["7891142984456", 22, " GC"]] as const) {
+    const legacyName = `Predsim ${strength} mg/mL solucao oral 20 mL`;
+    const suffix = ". Composição: FOSFATO SÓDICO DE PREDNISOLONA. Venda sob prescrição médica. A receita será conferida pelo farmacêutico antes da dispensação.";
+    const product = {
+      ean, name: legacyName, description: legacyName + suffix,
+      brand: "COSMED INDUSTRIA DE COSMETICOS E MEDICAMENTOS S.A.",
+      activeIngredients: ["FOSFATO SÓDICO DE PREDNISOLONA"],
+      stock: 0,
+    };
+    const title = `Predsim${variant} ${strength} mg/mL solução oral em gotas 20 mL`;
+    assert.deepEqual(normalizeVerifiedMedicineProduct(product), { ...product, name: title, description: title + suffix });
+    assert.equal(normalizeVerifiedMedicineProduct({ ...product, description: "Texto conferido." }).description, "Texto conferido.");
+    const conflict = { ...product, name: legacyName.replace("20 mL", "10 mL") };
+    assert.equal(normalizeVerifiedMedicineProduct(conflict), conflict);
+    const unverified = { ...product, activeIngredients: ["prednisolona"] };
+    assert.equal(normalizeVerifiedMedicineProduct(unverified), unverified);
+  }
+});

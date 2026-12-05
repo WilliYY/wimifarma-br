@@ -69,6 +69,17 @@ test("gera descricao SEO unica e legivel sem cortar palavras", () => {
   assert.doesNotMatch(description, /\s[\p{L}\p{N}]{1,20}$/u);
 });
 
+test("encerra a descricao SEO na frase completa quando o corte deixa artigos soltos", () => {
+  const name = "Escova dental elétrica Oral-B INF PRINCESS 3+ANO 1UN";
+  const description = buildProductMetaDescription({
+    brand: "Oral-B",
+    description: `Produto da marca Oral-B para higiene bucal. ${name}. Consulte na embalagem o conteúdo, a composição e as orientações de uso e conservação do fabricante.`,
+    name,
+  });
+
+  assert.equal(description, `Produto da marca Oral-B para higiene bucal. ${name}.`);
+});
+
 test("gera descricao SEO segura quando o produto ainda nao tem descricao", () => {
   const description = buildProductMetaDescription({
     brand: "Cimed",

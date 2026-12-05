@@ -35,3 +35,17 @@ Regressões em `src/features/products/product-description.test.ts` cobrem templa
 - Comandos locais: `npm.cmd run lint`, `npm.cmd run typecheck`, `npm.cmd run prisma:validate`, `npm.cmd run test:all`, `npm.cmd run test:security`, `npm.cmd run build` e `git diff --check`. Auditoria de produção com bloqueio high retornou zero alertas; completa com bloqueio critical mantém cinco high conhecidos em `@next/eslint-plugin-next`, `braces`, `eslint-config-next`, `fast-glob` e `micromatch`.
 - Leitura pública após publicação: as **375 páginas de produto do sitemap** responderam 200 e apresentaram dados estruturados de produto. Os **304 EANs** esperados estavam presentes e suas descrições estruturadas não continham mais o template antigo. Na amostra Dercos/óleo corporal ISDIN, descrição visível e estruturada foram iguais após normalizar espaços; o SEO mantém texto corrido e a página preserva os parágrafos. O Dercos foi também conferido visualmente no navegador.
 - Arquivos desta entrega: helper `product-description.ts`, regressões `product-description.test.ts`, página `produto/[slug]/page.tsx`, README, histórico 07 e este documento. A cópia de QA foi arquivada após a validação; a pasta de dependências compartilhada permaneceu preservada. Não houve pedido, pagamento ou envio de mensagem.
+
+## Correções de apresentação em 04/12/2026
+
+O Esfoliante Corporal NIVEA para Banho, EAN `4005808808243`, usa a apresentação de 204 g indicada na embalagem. A descrição só é ajustada se o GTIN, a marca e o nome corresponderem e ainda não houver texto editorial. A ficha brasileira de KitKat perde a referência à Hershey dos EUA quando ainda usa o texto antigo. O código e o peso do chocolate dependem da leitura da embalagem da loja.
+
+As duas apresentações Predsim em frasco gotejador de 20 mL recebem a forma farmacêutica no nome público quando o GTIN, laboratório, título legado e princípio ativo coincidem. São `7891142177124` (11 mg/mL) e `7891142984456` (Predsim GC, 22 mg/mL). A descrição de importação acompanha o título. Todas as correções atuam na apresentação pública, sem editar o cadastro ADMIN ou a oferta e sem alterar regras de receita, dispensação ou logística.
+
+- [Esfoliante Corporal NIVEA 204 g](https://www.nivea.com.br/produtos/nivea-esfoliante-corporal-204g-40058088082430033.html)
+- [KitKat no Brasil, Nestlé](https://www.nestle.com.br/marcas/chocolates/kitkat)
+- [Predsim, Mantecorp Saúde](https://www.mantecorpsaude.com.br/produtos/predsim)
+- [Predsim GC, Mantecorp Saúde](https://www.mantecorpsaude.com.br/produtos/predsim-gc)
+- [Apresentação 11 mg/mL por GTIN, Secretaria da Fazenda de São Paulo](https://legislacao.fazenda.sp.gov.br/Paginas/Portaria-SRE-69-de-2025.aspx)
+
+O resumo para buscadores conserva a última frase completa quando o limite de tamanhos deixaria uma conjunção ou um artigo solto no final.

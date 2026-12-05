@@ -35,6 +35,22 @@ const presentations: readonly { identity: RegExp; components: readonly Component
 export function normalizeVerifiedMedicineProduct<T extends { name?: string; ean?: string | null; brand?: string | null; activeIngredients?: string[] }>(product: T): T {
   // A partial projection cannot establish that omitted identity fields are empty.
   if (!Object.hasOwn(product, "brand") || !Array.isArray(product.activeIngredients)) return product;
+  if (product.brand === "COSMED INDUSTRIA DE COSMETICOS E MEDICAMENTOS S.A." &&
+    product.activeIngredients.length === 1 && normalize(product.activeIngredients[0]) === "fosfato sodico de prednisolona") {
+    const ean = product.ean?.padStart(14, "0");
+    const strength = ean === "07891142177124" ? 11 : ean === "07891142984456" ? 22 : null;
+    const legacyName = `Predsim ${strength} mg/mL solucao oral 20 mL`;
+    if (strength && product.name === legacyName) {
+      const name = `Predsim${strength === 22 ? " GC" : ""} ${strength} mg/mL solução oral em gotas 20 mL`;
+      const legacySuffix = ". Composição: FOSFATO SÓDICO DE PREDNISOLONA. Venda sob prescrição médica. A receita será conferida pelo farmacêutico antes da dispensação.";
+      return {
+        ...product,
+        name,
+        ...("description" in product && product.description === legacyName + legacySuffix
+          ? { description: name + legacySuffix } : {}),
+      };
+    }
+  }
   if (typeof product.name !== "string" || product.ean !== "7896523200576" || product.brand && !/^cimed(?: industria(?: de medicamentos)?)?(?: s\.?\s*a\.?| ltda\.?)?$/u.test(normalize(product.brand))) return product;
   const name = normalize(product.name);
   if (!/^cimegrip(?:e)?\s*20\s*(?:cp|capsulas?)$/u.test(name) && !cimegripePresentation.identity.test(name)) return product;

@@ -11,6 +11,7 @@ type ProductDescriptionInput = {
   name: string;
   prescriptionType?: PrescriptionType;
   requiresPrescription?: boolean;
+  slug?: string;
 };
 
 // Only replace the complete importer template. Editorial text always wins.
@@ -120,6 +121,11 @@ export function buildPublicProductDescription(product: ProductDescriptionInput):
     "$1",
   );
   const description = publicDescription?.trim();
+  if (product.slug === "kit-kat-milk-chocolate-wafer-bar" && !product.ean &&
+    product.name === "Kit Kat Milk Chocolate Wafer Bar" && product.brand === "Kit Kat" &&
+    description === "Kit Kat Milk Chocolate Wafer Bar é uma barra de wafer crocante coberta com chocolate ao leite, um produto de confeitaria para consumo, fabricado pela Nestlé globalmente ou The Hershey Company nos EUA.") {
+    return "Barra KitKat da Nestlé, com wafer crocante coberto por chocolate ao leite.";
+  }
   if (publicDescription && description && !importedDescription.test(description)) return publicDescription;
 
   const name = product.name.trim();
@@ -130,7 +136,12 @@ export function buildPublicProductDescription(product: ProductDescriptionInput):
   }
 
   const normalizedName = normalize(name);
-  // Exact Brazilian presentation, checked against the manufacturer's page (docs/80).
+  // Exact Brazilian presentations, checked against the manufacturers (docs/80).
+  if (product.ean?.trim().padStart(14, "0") === "04005808808243" && normalize(brand ?? "") === "nivea" &&
+    normalizedName === "esfoliante corporal nivea para banho 204 g") {
+    return "Esfoliante corporal NIVEA para banho, em bisnaga de 204 g, com pérolas de vitamina E. Consulte as orientações e advertências do rótulo.";
+  }
+
   if (product.ean?.trim().padStart(14, "0") === "07908966523652" && normalize(brand ?? "") === "vichy" &&
     /^(?:sh|shampoo) (?:vichy )?dercos collagen repair 17 200\s*g$/.test(normalizedName)) {
     return "Seu ritual de reparação começa na lavagem. O Shampoo Vichy Dercos Collagen Repair 17 200 g ajuda a fortalecer os fios e a cuidar dos cabelos danificados.\n\nSua fórmula reúne peptídeos pró-colágeno e ácido cítrico, com textura cremosa e espuma suave para acompanhar a rotina de cuidado capilar.\n\nIndicado para todos os tipos de cabelo. Siga as orientações de aplicação e enxágue da embalagem.";
