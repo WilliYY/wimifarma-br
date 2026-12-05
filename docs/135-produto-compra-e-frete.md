@@ -1,5 +1,11 @@
 # 135 — Apresentação da compra e consulta de frete no produto
 
+## Produto sem estoque — 04/12/2026
+
+Na ficha de produto ativo, quando o estoque de vitrine é inferior a uma unidade, o painel informa “Produto indisponível” e mantém somente a ação “Avise-me quando chegar”. Não exibe consulta de retirada na loja nem um botão desabilitado de indisponibilidade. O aviso usa o fluxo existente de inscrição e consentimento.
+
+Atendimento assistido por prescrição e retirada explicitamente sujeita à confirmação continuam prioritários, inclusive enquanto aguardam saldo. Produtos com compra disponível, cartões, checkout e fichas de consulta sem registro de produto preservam seus fluxos. A regressão de interface cobre a ficha sem estoque, essas duas prioridades e os cartões existentes.
+
 ## Busca de endereço e cotação por CEP — 24/11/2026
 
 A busca de endereço tenta o ViaCEP primeiro e usa a BrasilAPI CEP v2 quando a primeira base está indisponível ou não encontra o CEP. As duas consultas têm prazos limitados e enviam apenas o CEP digitado. A resposta precisa corresponder ao CEP pedido. CEPs gerais de município podem voltar sem rua e bairro, que o cliente pode preencher. Quando falta confirmação, o sistema orienta conferir o CEP ou informar o endereço manualmente.

@@ -142,11 +142,10 @@ export function ProductPurchasePanel({ product }: { product: CartProduct }) {
   if (product.stock < 1) {
     return (
       <div data-product-purchase-panel className="mt-5 border-t border-line pt-5">
-        <button className="min-h-12 w-full cursor-not-allowed rounded-xl bg-surface-subtle px-5 text-sm font-bold text-muted" disabled type="button">
+        <p className="text-sm font-semibold text-muted" role="status">
           Produto indisponível
-        </button>
+        </p>
         <div className="mt-3"><RestockButton product={product} /></div>
-        <a className="mt-2 flex min-h-11 items-center justify-center gap-2 text-sm font-bold text-brand underline-offset-4 hover:underline focus-visible:outline-brand" href={buildWhatsAppUrl(`Olá, gostaria de consultar a retirada na loja de ${product.name}.`)} rel="noreferrer" target="_blank"><MessageCircle className="h-4 w-4" aria-hidden="true" />Consultar retirada na loja</a>
       </div>
     );
   }
