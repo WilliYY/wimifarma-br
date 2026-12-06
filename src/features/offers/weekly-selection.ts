@@ -3,6 +3,7 @@ import { brasiliaDay, dailyRank } from "@/features/products/home-collections";
 import { groupCategoryNames } from "@/features/products/home-shortcuts";
 import { classificationIsConsistent, readClassification } from "@/features/products/catalog-operations";
 import { isDiscountedOffer, productOfferDiscount } from "./daily-rotation";
+import { isWithinWeeklyCampaignCeiling } from "./campaign";
 import { publicProductImageUrl } from "@/features/product-images/private-supplier-policy";
 import { pixDiscountCents } from "@/features/payments/pix-discount";
 import { permittedShippingServices, requiresPharmacyShippingSupport } from "@/features/shipping/eligibility";
@@ -114,7 +115,7 @@ export function selectWeeklyOffers<T extends WeeklyProduct>(products: readonly T
   const eligible = [...new Map(products.filter(product => {
     const price = Number(product.promotionalPrice ?? product.price);
     const classification = readClassification(product.catalogClassification);
-    return product.stock > 0 && Number.isFinite(price) && price > 0 && !product.requiresPrescription && !product.isPopularPharmacy
+    return product.stock > 0 && Number.isFinite(price) && price > 0 && isWithinWeeklyCampaignCeiling(product) && !product.requiresPrescription && !product.isPopularPharmacy
       && (!product.prescriptionType || product.prescriptionType === "UNREVIEWED")
       && classificationIsConsistent(classification, { ...product, requiresPrescription: Boolean(product.requiresPrescription), isPopularPharmacy: Boolean(product.isPopularPharmacy) })
       && (classification.kind === "MEDICINE" ? classification.otc : !hasMedicineCategory(product));

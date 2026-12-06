@@ -116,6 +116,15 @@ test("o produto que sustenta o atalho abre a seleção, mesmo com mais de 200 pr
   assert.ok(!selection.some(row => row.id === soldOut.id));
 });
 
+test("o teto semanal compara a redução exata em centavos e preserva ofertas fora da campanha", () => {
+  const row = { ...product("limite"), price: "100.00", promotionalPrice: "10.00" };
+  const above = { ...row, id: "acima", promotionalPrice: "9.99" };
+  const below = { ...row, id: "abaixo", promotionalPrice: "10.01" };
+  const current = { ...row, id: "regular", promotionalPrice: null };
+  assert.deepEqual(selectWeeklyOffers([above, below, current, row], date).map(item => item.id), ["limite", "abaixo", "regular"]);
+  assert.equal(above.promotionalPrice, "9.99");
+});
+
 test("saldo recente do fornecedor que define o preço qualifica mesmo após vencer a cotação antiga", () => {
   const now = date.getTime();
   const ean = "01234567890128";

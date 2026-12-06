@@ -51,7 +51,12 @@ test("oito categorias circulares compactas ocupam a largura sem caixa ou overflo
       await page.setViewportSize({ width, height: 844 });
       const list = page.locator("#home-shortcuts");
       await expect(list.getByRole("link")).toHaveCount(8);
-      await expect(list.locator(".symbol > svg")).toHaveCount(8);
+      await expect(list.locator(".symbol > svg")).toHaveCount(7);
+      const offers = list.getByRole("link", { name: "Ofertas", exact: true });
+      await expect(offers.getByText("90%", { exact: true })).toBeVisible();
+      await expect(offers.getByText("Teto da campanha")).toBeVisible();
+      await expect(offers).toHaveAccessibleDescription("Teto da campanha de 90%.");
+      await expect(offers.getByText(/Destaque de/)).toHaveCount(0);
       await expect(list.locator("[data-category-ring]")).toHaveCount(24);
       const panel = page.getByRole("navigation", { name: "Categorias de produtos" });
       await expect(panel.getByText("Encontre seu cuidado")).toHaveCount(0);
@@ -134,14 +139,14 @@ test("ícones ignoram fotos recebidas e mantêm foco, destino e movimento reduzi
     const list = page.locator("#home-shortcuts");
     await expect(list.locator("img")).toHaveCount(0);
     const offers = list.getByRole("link", { name: "Ofertas", exact: true });
-    await expect(offers.locator(".symbol svg")).toHaveCount(1);
+    await expect(offers.locator(".discountValue")).toHaveText("90%");
     assert.deepEqual(photoRequests, []);
     assert.equal(await offers.getAttribute("href"), "/ofertas");
     await offers.focus();
     await expect(offers).toBeFocused();
     assert.equal(await list.evaluate(element => getComputedStyle(element).scrollBehavior), "auto");
     assert.equal(await offers.locator(".symbol").evaluate(element => getComputedStyle(element).animationName), "none");
-    assert.equal(await offers.locator(".symbol > svg").evaluate(element => getComputedStyle(element).animationName), "none");
+    assert.equal(await offers.locator(".discount").evaluate(element => getComputedStyle(element).animationName), "none");
     assert.equal(await offers.locator(".symbol").evaluate(element => element.getAnimations({ subtree: true }).length), 0);
   } finally { await context.close(); }
 });

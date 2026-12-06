@@ -63,6 +63,10 @@
 .offer .symbol { color: #fff; }
 .offer .symbol::before { background: var(--brand); }
 .offer .label { color: var(--brand-strong); font-weight: 800; }
+.offerCaption { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.25; }
+.offerAction { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0; padding: 3px 8px; border-radius: 999px; background: var(--brand); color: white; font-size: 11px; white-space: nowrap; }
+.offerAction svg { width: 12px; height: 12px; }
+.offerTitle { display: none; }
 .link:active .symbol { transform: scale(0.96); }
 .link:is(:active, :focus-visible, [data-pressed="true"]) .ring, .link:is(:active, :focus-visible, [data-pressed="true"]) .ring::after { opacity: 1; }
 
@@ -73,6 +77,8 @@
   .link:hover .ring, .link:hover .ring::after { opacity: 1; }
 }
 @media (min-width: 640px) {
+  .offerAction { display: none; }
+  .offerTitle { display: inline; }
   .label { min-height: 38px; font-size: 14px; }
   .symbol { width: 72px; height: 72px; }
   .symbol > svg { width: 34px; height: 34px; }

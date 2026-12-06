@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, type PointerEvent } from "react";
 import { ArrowRight, Baby, BadgePercent, Droplets, Leaf, Pill, Scissors, Smile, SprayCan } from "lucide-react";
 import type { HomeShortcutItem } from "@/features/products/home-shortcuts";
+import { WEEKLY_CAMPAIGN_CEILING_PERCENT } from "@/features/offers/campaign";
 import styles from "./home-shortcuts.module.css";
 
 const shortcutIcons = {
@@ -98,7 +99,8 @@ export function HomeShortcuts({ items }: { items: HomeShortcutItem[] }) {
           return (
             <li data-visible="false" key={item.id}>
               <Link
-                aria-label={offerDiscount ? `${item.label} com até ${offerDiscount}% de desconto` : item.label}
+                aria-label={item.label}
+                aria-description={item.id === "offers" ? `Teto da campanha de ${WEEKLY_CAMPAIGN_CEILING_PERCENT}%.${offerDiscount ? ` Destaque de hoje com ${offerDiscount}% de desconto.` : ""}` : undefined}
                 className={`${styles.link}${item.id === "offers" ? ` ${styles.offer}` : ""}`}
                 draggable={false}
                 href={item.href}
@@ -114,17 +116,19 @@ export function HomeShortcuts({ items }: { items: HomeShortcutItem[] }) {
                   <span className={styles.ring} data-category-ring />
                   <span className={styles.ring} data-category-ring />
                   <span className={styles.ring} data-category-ring />
-                  {offerDiscount ? <span className={styles.discount}>
+                  {item.id === "offers" ? <span className={styles.discount}>
                     <span className={styles.discountLabel}>Até</span>
-                    <span className={styles.discountValue}>{offerDiscount}%</span>
+                    <span className={styles.discountValue}>{WEEKLY_CAMPAIGN_CEILING_PERCENT}%</span>
                   </span> : <Icon size={32} strokeWidth={1.6} />}
                 </span>
                 <span className={styles.label}>
                   {item.id === "offers" ? <>
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-brand px-2 py-1 text-[11px] font-bold text-white sm:hidden">
+                    <span className={styles.offerCaption}>Teto da campanha</span>
+                    <span className={styles.offerAction}>
                       Ver ofertas <ArrowRight aria-hidden="true" className="h-3 w-3" />
                     </span>
-                    <span className="hidden sm:inline">{item.label}</span>
+                    <span className={styles.offerTitle}>{item.label}</span>
+                    {offerDiscount && <span className={styles.offerCaption}>Destaque de {offerDiscount}%</span>}
                   </> : item.label}
                 </span>
               </Link>
