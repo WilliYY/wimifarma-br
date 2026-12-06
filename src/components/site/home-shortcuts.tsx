@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, type PointerEvent } from "react";
-import { ArrowRight, Baby, BadgePercent, Droplets, Leaf, Pill, Scissors, Smile, SprayCan } from "lucide-react";
+import { Baby, BadgePercent, Droplets, Leaf, Pill, Scissors, Smile, SprayCan } from "lucide-react";
 import type { HomeShortcutItem } from "@/features/products/home-shortcuts";
 import { WEEKLY_CAMPAIGN_CEILING_PERCENT } from "@/features/offers/campaign";
 import styles from "./home-shortcuts.module.css";
@@ -94,13 +94,10 @@ export function HomeShortcuts({ items }: { items: HomeShortcutItem[] }) {
       >
         {items.map(item => {
           const Icon = shortcutIcons[item.id];
-          const offerDiscount = item.id === "offers" && typeof item.offerDiscountPercent === "number"
-            && Number.isFinite(item.offerDiscountPercent) && item.offerDiscountPercent > 0 ? item.offerDiscountPercent : null;
           return (
             <li data-visible="false" key={item.id}>
               <Link
                 aria-label={item.label}
-                aria-description={item.id === "offers" ? `Teto da campanha de ${WEEKLY_CAMPAIGN_CEILING_PERCENT}%.${offerDiscount ? ` Destaque de hoje com ${offerDiscount}% de desconto.` : ""}` : undefined}
                 className={`${styles.link}${item.id === "offers" ? ` ${styles.offer}` : ""}`}
                 draggable={false}
                 href={item.href}
@@ -121,16 +118,7 @@ export function HomeShortcuts({ items }: { items: HomeShortcutItem[] }) {
                     <span className={styles.discountValue}>{WEEKLY_CAMPAIGN_CEILING_PERCENT}%</span>
                   </span> : <Icon size={32} strokeWidth={1.6} />}
                 </span>
-                <span className={styles.label}>
-                  {item.id === "offers" ? <>
-                    <span className={styles.offerCaption}>Teto da campanha</span>
-                    <span className={styles.offerAction}>
-                      Ver ofertas <ArrowRight aria-hidden="true" className="h-3 w-3" />
-                    </span>
-                    <span className={styles.offerTitle}>{item.label}</span>
-                    {offerDiscount && <span className={styles.offerCaption}>Destaque de {offerDiscount}%</span>}
-                  </> : item.label}
-                </span>
+                <span className={styles.label}>{item.label}</span>
               </Link>
             </li>
           );

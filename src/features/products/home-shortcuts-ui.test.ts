@@ -54,8 +54,12 @@ test("oito categorias circulares compactas ocupam a largura sem caixa ou overflo
       await expect(list.locator(".symbol > svg")).toHaveCount(7);
       const offers = list.getByRole("link", { name: "Ofertas", exact: true });
       await expect(offers.getByText("90%", { exact: true })).toBeVisible();
-      await expect(offers.getByText("Teto da campanha")).toBeVisible();
-      await expect(offers).toHaveAccessibleDescription("Teto da campanha de 90%.");
+      await expect(offers.locator(".label")).toHaveText("Ofertas");
+      await expect(offers.locator(".label")).toBeVisible();
+      await expect(offers).toHaveAccessibleDescription("");
+      await expect(offers).toHaveAttribute("href", "/ofertas");
+      await expect(offers.getByText("Teto da campanha")).toHaveCount(0);
+      await expect(offers.getByText("Ver ofertas")).toHaveCount(0);
       await expect(offers.getByText(/Destaque de/)).toHaveCount(0);
       await expect(list.locator("[data-category-ring]")).toHaveCount(24);
       const panel = page.getByRole("navigation", { name: "Categorias de produtos" });

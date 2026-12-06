@@ -8,7 +8,6 @@ export type HomeShortcutItem = {
   label: string;
   href: string;
   imageUrl?: string | null;
-  offerDiscountPercent?: number;
 };
 
 export const categoryShortcuts = [
@@ -47,7 +46,7 @@ export function groupCategoryNames(categories: readonly { name: string; names?: 
   }).flatMap(category => category.names ?? [category.name]);
 }
 
-export function buildHomeShortcuts(products: readonly RelatedProductCardItem[] = [], verifiedPhotos: ReadonlySet<string> = new Set(), date = new Date(), offerDiscountPercent: number | null = null): HomeShortcutItem[] {
+export function buildHomeShortcuts(products: readonly RelatedProductCardItem[] = [], verifiedPhotos: ReadonlySet<string> = new Set(), date = new Date()): HomeShortcutItem[] {
   const day = brasiliaDay(date);
   const eligible = products.filter(product => product.imageUrl && verifiedPhotos.has(product.imageUrl)
     && /^\/(uploads\/products|banners\/products)\/[a-zA-Z0-9_-]+\.(webp|png|jpe?g|avif)$/.test(product.imageUrl)
@@ -57,7 +56,7 @@ export function buildHomeShortcuts(products: readonly RelatedProductCardItem[] =
     .slice().sort((a, b) => dailyRank(day, a.id) - dailyRank(day, b.id) || a.id.localeCompare(b.id));
   const categories = [...new Set(eligible.flatMap(product => product.category ? [product.category] : []))].map(name => ({ name }));
   const shortcuts: (HomeShortcutItem & { id: "offers" | CatalogGroup })[] = [
-    { id: "offers", label: "Ofertas", href: "/ofertas", ...(offerDiscountPercent ? { offerDiscountPercent } : {}) },
+    { id: "offers", label: "Ofertas", href: "/ofertas" },
     ...categoryShortcuts.map(({ id, label }) => ({ id, label, href: id === "medicines" ? "/categorias/medicamentos?ordem=preco-asc" : `/catalogo?grupo=${id}&ordem=preco-asc` })),
   ];
   return [...shortcuts.map(item => {
