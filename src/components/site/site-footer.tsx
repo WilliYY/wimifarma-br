@@ -35,6 +35,7 @@ const supportLinks = [
   { href: "/delivery", label: "Entrega e retirada" },
   { href: "/cashback", label: "WimiCoins e cashback" },
   { href: "/privacidade", label: "Política de privacidade" },
+  { href: "/privacidade#preferencias-de-cidade", label: "Compartilhar minha cidade (opcional)" },
   { href: "/contato", label: "Ajuda com sua compra" },
 ];
 

@@ -10,10 +10,11 @@ const bundle = build({
   platform: "node", format: "cjs", jsx: "automatic", packages: "external",
   plugins: [{ name: "dashboard-page-fixture", setup(builder) {
     builder.onResolve({ filter: /^react$/ }, args => ({ path: args.path, external: true }));
-    builder.onResolve({ filter: /^next\/link$|components\/admin\/admin-shell$|features\/auth\/permissions$|features\/analytics\/online-presence$|lib\/prisma$/ }, args => ({ path: args.path, namespace: "fixture" }));
+    builder.onResolve({ filter: /^next\/link$|components\/admin\/admin-shell$|features\/auth\/permissions$|features\/analytics\/(online-presence|visitor-location)$|lib\/prisma$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents:
       args.path.endsWith("prisma") ? "export const getPrisma=globalThis.fixture.database;"
         : args.path.endsWith("permissions") ? 'export const adminRoutePermissions={"/admin/dashboard":["ADMIN","MANAGER","STAFF"],"/admin/pedidos":["ADMIN","MANAGER","STAFF"]};export const requireAdminPageRoute=globalThis.fixture.guard;'
+          : args.path.endsWith("visitor-location") ? "export const getVisitorLocationSummary=globalThis.fixture.location;"
           : args.path.endsWith("online-presence") ? "export const getOnlineVisitorSummary=globalThis.fixture.online;export const ONLINE_WINDOW_SECONDS=120;export const VISIT_HEARTBEAT_MS=30000;"
             : args.path.endsWith("admin-shell") ? 'import{createElement}from"react";export function AdminShell({children}){return createElement("main",{className:"mx-auto max-w-screen-2xl p-4"},children);}'
               : 'import{createElement}from"react";export default function Link({children,...props}){return createElement("a",props,children);}',
@@ -21,7 +22,7 @@ const bundle = build({
   } }],
 });
 
-async function fixture(role: string | null, databaseUnavailable = false, temporal?: { now: string; lastSeen: string[] }) {
+async function fixture(role: string | null, databaseUnavailable = false, temporal?: { now: string; lastSeen: string[] }, locationUnavailable = false) {
   const calls: string[] = [];
   const recentVisitWindows: { gte: Date; lte: Date }[] = [];
   const fixtureNow = temporal ? Date.parse(temporal.now) : 0;
@@ -39,6 +40,11 @@ async function fixture(role: string | null, databaseUnavailable = false, tempora
         return { role };
       },
       online: async () => ({ online: 7, windowSeconds: 120, measuredAt: "2026-10-24T15:00:00.000Z" }),
+      location: async () => {
+        calls.push("location-summary");
+        if (locationUnavailable) throw new Error("synthetic location unavailable");
+        return { total: 4, cities: [{ city: "Cidade sintética", state: "PR", count: 4 }] };
+      },
       database: () => {
         calls.push("database");
         if (databaseUnavailable) throw new Error("synthetic database unavailable");
@@ -74,6 +80,30 @@ test("dashboard authorizes before accessing the database", async () => {
     await assert.rejects(f.render(), /forbidden/);
     assert.deepEqual(f.calls, ["guard:/admin/dashboard"]);
   }
+});
+
+test("location ranking is restricted to ADMIN and does not query for other staff", async () => {
+  const admin = await fixture("ADMIN");
+  const html = renderToStaticMarkup(await admin.render());
+  assert.match(html, /Cidades dos visitantes/);
+  assert.match(html, /Cidade sintética\/PR/);
+  assert.match(html, /4 navegadores com cidade autorizada/);
+  assert.match(html, /somente com autorização para contagem/);
+  for (const role of ["MANAGER", "STAFF"]) {
+    const staff = await fixture(role);
+    const staffHtml = renderToStaticMarkup(await staff.render());
+    assert.doesNotMatch(staffHtml, /Cidades dos visitantes|Cidade sintética/);
+    assert.ok(!staff.calls.includes("location-summary"));
+  }
+});
+
+test("location query failure is isolated and does not become zero visitors", async () => {
+  const f = await fixture("ADMIN", false, undefined, true);
+  const html = renderToStaticMarkup(await f.render());
+  assert.match(html, /Não foi possível consultar as cidades/);
+  assert.doesNotMatch(html, /0 navegadores com cidade autorizada/);
+  assert.match(html, /Clientes cadastrados/);
+  assert.match(html, /Visitantes online agora/);
 });
 
 test("real dashboard renders honest metrics, account-link counts and no demonstration panels", async () => {
@@ -132,9 +162,10 @@ test("database failure renders unavailable state instead of fabricated numeric z
   assert.match(html, /Resumo indisponível/);
   assert.match(html, /Atualização indisponível/);
   assert.match(html, /Aguardando consulta/);
+  assert.match(html, /Não foi possível consultar as cidades/);
   assert.doesNotMatch(html, /Pedidos registrados|Compras concluídas e pagas|Consultas concluídas/);
   assert.doesNotMatch(html, />0<|>0 navegadores/);
-  assert.equal(f.calls.filter(call => call === "query-error").length, 2);
+  assert.equal(f.calls.filter(call => call === "query-error").length, 3);
 });
 
 // Optional visual verification uses the real page, real Tailwind CSS and SSR only.

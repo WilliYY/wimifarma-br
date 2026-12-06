@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { createPublicPageMetadata } from "@/lib/metadata";
 import { siteConfig } from "@/lib/site";
+import { VisitorLocationPreferences } from "@/components/site/visitor-location-preferences";
 
 export const metadata = createPublicPageMetadata({
   description: "Como a Wimifarma trata dados pessoais no site, na conta e nos pedidos.",
@@ -10,6 +11,10 @@ export const metadata = createPublicPageMetadata({
 });
 
 const sections = [
+  {
+    title: "Cidade e estado com sua autorização",
+    text: "Você pode informar um CEP e autorizar separadamente a contagem de cidade/UF no resumo agregado dos últimos 30 dias do painel ADMIN e a inclusão de cidade/UF nos avisos de carrinho da Miauby para a loja. O CEP é consultado em ViaCEP ou BrasilAPI apenas para obter cidade/UF e não é armazenado nesta preferência. Não usamos GPS ou localização por IP. Um cookie próprio protegido mantém sua escolha neste navegador por até 30 dias. Os dois usos são opcionais e ficam desligados até sua autorização; a navegação e a compra continuam disponíveis sem ela. Cada navegador autorizado é contado uma vez; o resumo não representa todo o tráfego. Avisos de carrinhos com medicamentos ou produtos de saúde não incluem a cidade. Você pode remover a autorização pelo controle abaixo.",
+  },
   {
     title: "Club Wimifarma, WimiCoins e cashback",
     text: "Contas de clientes participam gratuitamente do Club, com inscrição automática no cadastro. Registramos a adesão e os ganhos, usos e estornos dos benefícios para manter saldos e extratos corretos. WimiCoins e cashback são oferecidos nos produtos participantes. A inscrição não altera suas preferências de marketing nem autoriza mensagens comerciais. Você pode solicitar à equipe a suspensão da participação; registros de pedidos e movimentações anteriores seguem a retenção aplicável.",
@@ -72,10 +77,11 @@ export default function Page() {
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-md bg-brand-soft text-brand"><ShieldCheck className="h-5 w-5" /></span>
           <h1 className="mt-5 text-3xl font-black text-ink sm:text-4xl">Politica de Privacidade</h1>
           <p className="mt-3 max-w-2xl text-sm leading-6 text-muted">Transparencia sobre os dados usados pela Wimifarma no site, na conta e nos pedidos.</p>
-          <p className="mt-3 text-xs font-bold text-muted">Atualizada em 24 de outubro de 2026.</p>
+          <p className="mt-3 text-xs font-bold text-muted">Atualizada em 6 de dezembro de 2026.</p>
         </div>
 
         <div className="grid gap-8 py-8">
+          <VisitorLocationPreferences />
           <div><h2 className="text-lg font-black text-ink">Responsavel pelo tratamento</h2><p className="mt-2 text-sm leading-6 text-muted">Wimifarma, {siteConfig.address}. Para assuntos de privacidade, fale pelo telefone {siteConfig.displayPhone} ou pelo <a className="font-black text-brand underline" href={siteConfig.whatsappUrl} rel="noreferrer" target="_blank">WhatsApp oficial</a>.</p></div>
           {sections.map((section) => <div key={section.title}><h2 className="text-lg font-black text-ink">{section.title}</h2><p className="mt-2 text-sm leading-6 text-muted">{section.text}</p></div>)}
         </div>

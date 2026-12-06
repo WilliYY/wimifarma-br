@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { LOCATION_COOKIE, readCartLocationGrant, readLocationId } from "@/features/analytics/visitor-location";
+import { classificationIsConsistent, readClassification } from "@/features/products/catalog-operations";
 import { supplierOfferInclude, toSaleProduct } from "@/features/supplier-catalog/commerce";
 import { limitPaymentRequest, paymentJson, paymentHeaders, paymentFailure } from "@/features/payments/http";
 import { PaymentError } from "@/features/payments/schema";
@@ -22,22 +24,33 @@ export async function POST(request: NextRequest) {
     let token = request.cookies.get(miaubyCartCookie)?.value;
     let sessionId = readCartIdentity(token, process.env.AUTH_SECRET);
     if (!parsed.data.items.length) {
-      if (sessionId) await db.miaubyEvent.updateMany({ where: { type: "cart", sessionId, status: "PENDING" }, data: { status: "FAILED", lastError: "Carrinho esvaziado antes do envio." } });
+      if (sessionId) await db.miaubyEvent.updateMany({ where: { type: "cart", sessionId, status: "PENDING" }, data: { status: "FAILED", locationAlertGrant: null, lastError: "Carrinho esvaziado antes do envio." } });
       return response;
     }
     if (!sessionId) { token = createCartIdentity(process.env.AUTH_SECRET); sessionId = readCartIdentity(token, process.env.AUTH_SECRET)!; }
-    const rows = await db.product.findMany({ where: { id: { in: parsed.data.items.map(item => item.productId) }, status: "ACTIVE", prescriptionType: { not: "CONTROLLED" }, OR: [{ requiresPrescription: false }, { prescriptionType: "ORDINARY" }], isPopularPharmacy: false }, select: { ...supplierOfferInclude, ean: true, brand: true, activeIngredients: true, inventorySource: true, id: true, name: true, price: true, promotionalPrice: true, stock: true } });
+    const rows = await db.product.findMany({ where: { id: { in: parsed.data.items.map(item => item.productId) }, status: "ACTIVE", prescriptionType: { not: "CONTROLLED" }, OR: [{ requiresPrescription: false }, { prescriptionType: "ORDINARY" }], isPopularPharmacy: false }, select: { ...supplierOfferInclude, ean: true, brand: true, activeIngredients: true, inventorySource: true, id: true, name: true, price: true, promotionalPrice: true, stock: true, requiresPrescription: true, prescriptionType: true, isPopularPharmacy: true, cmedReference: true } });
     const products = rows.map(p => toSaleProduct(p));
     const items = parsed.data.items.map(item => ({ ...item, product: products.find(product => product.id === item.productId) }));
     if (items.some(item => !item.product || item.quantity > item.product.stock)) throw new PaymentError("Carrinho indisponível.", 409);
     const total = items.reduce((sum, item) => sum + moneyToCents((item.product!.promotionalPrice ?? item.product!.price).toString()) * item.quantity, 0);
     const key = cartEventKey(sessionId);
+    const locationId = readLocationId(request.cookies.get(LOCATION_COOKIE)?.value, process.env.AUTH_SECRET);
+    const canAddLocation = locationId && rows.length > 0 && rows.every(product => {
+      const classification = readClassification(product.catalogClassification);
+      return (classification.kind === "HYGIENE" || classification.kind === "PERFUMERY") &&
+        classificationIsConsistent(classification, product) && !product.activeIngredients.length && !product.cmedReference;
+    });
+    const locationAlertGrant = locationId && canAddLocation
+      ? await readCartLocationGrant(db, locationId).catch(() => {
+        console.warn("MIAUBY_CART_LOCATION_LOOKUP_FAILED");
+        return null;
+      }) : null;
     const text = `Miauby · Wimifarma\nCarrinho com produtos — ainda não é pedido ou compra.\nVisitante sem identificação neste aviso.\nSubtotal: ${commerceMoney(total)}\n${formatCommerceItems(items.map(item => ({ name: item.product!.name, quantity: item.quantity })))}`;
     const availableAt = new Date(Date.now() + 15_000);
     await db.$transaction(async tx => {
-      await tx.miaubyEvent.upsert({ where: { key }, create: { key, type: "cart", sessionId, availableAt, text }, update: {} });
+      await tx.miaubyEvent.upsert({ where: { key }, create: { key, type: "cart", sessionId, availableAt, text, locationAlertGrant }, update: {} });
       // Refresh only an unsent snapshot; an accepted or uncertain event is never resent.
-      await tx.miaubyEvent.updateMany({ where: { key, status: "PENDING", attempts: 0 }, data: { text, availableAt } });
+      await tx.miaubyEvent.updateMany({ where: { key, status: "PENDING", attempts: 0 }, data: { text, availableAt, locationAlertGrant } });
     });
     response.cookies.set(miaubyCartCookie, token!, { httpOnly: true, secure: new URL(process.env.AUTH_URL || request.url).protocol === "https:", sameSite: "lax", path: "/", maxAge: 86_400 });
     return response;

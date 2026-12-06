@@ -969,6 +969,18 @@ model SiteVisit {
   @@index([lastSeenAt])
 }
 
+model VisitorLocationPreference {
+  id         String   @id
+  city       String
+  state      String
+  analytics  Boolean
+  alertGrant String?  @unique
+  revision   String
+  expiresAt  DateTime
+
+  @@index([expiresAt])
+}
+
 model PackagingRecipe {
   id String @id @default(cuid())
   name String
@@ -1055,6 +1067,7 @@ model MiaubyEvent {
   orderId        String?
   orderStatus    OrderStatus?
   sessionId      String?
+  locationAlertGrant String?
   status         String    @default("PENDING")
   attempts       Int       @default(0)
   availableAt    DateTime  @default(now())

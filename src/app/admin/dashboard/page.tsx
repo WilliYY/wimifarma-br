@@ -13,9 +13,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { OnlineVisitorsCard } from "@/components/admin/online-visitors-card";
+import { VisitorLocationCard } from "@/components/admin/visitor-location-card";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { getDashboardOrderSummary } from "@/features/analytics/dashboard-metrics";
 import { getOnlineVisitorSummary } from "@/features/analytics/online-presence";
+import { getVisitorLocationSummary } from "@/features/analytics/visitor-location";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -372,9 +374,10 @@ async function getDashboardOnlineSummary() {
 export default async function Page() {
   const { role } = await requireAdminPageRoute("/admin/dashboard");
   const now = new Date();
-  const [metrics, onlineSummary] = await Promise.all([
+  const [metrics, onlineSummary, locationSummary] = await Promise.all([
     getDashboardMetrics(now),
     getDashboardOnlineSummary(),
+    role === "ADMIN" ? getDashboardLocationSummary() : Promise.resolve(null),
   ]);
   const visibleMetrics = metrics?.filter((metric) => metric.roles.includes(role));
   const visibleActions = quickActions.filter((action) => action.roles.includes(role));
@@ -416,6 +419,7 @@ export default async function Page() {
               measuredAt={onlineSummary?.measuredAt ?? now.toISOString()}
             />
             <SystemStatusCard available={metrics !== null} />
+            {role === "ADMIN" && <VisitorLocationCard summary={locationSummary} />}
           </div>
         </div>
 
@@ -430,4 +434,13 @@ export default async function Page() {
       </div>
     </AdminShell>
   );
+}
+
+async function getDashboardLocationSummary() {
+  try {
+    return await getVisitorLocationSummary(getPrisma());
+  } catch {
+    console.error("Erro ao consultar cidades autorizadas do dashboard");
+    return null;
+  }
 }

@@ -7,7 +7,7 @@ import type { BridgeResult, CommerceState, CommerceType } from "./commerce-rules
 
 type Api = Pick<typeof import("./commerce-service"), "queueCommerceOrder" | "processCommerceEvents">;
 type Settings = { enabled: boolean; cartAlerts: boolean; orderAlerts: boolean; paymentAlerts: boolean; customerStatusAlerts?: boolean };
-type Event = { id: string; key: string; type: CommerceType; text: string; recipient?: string | null; orderId?: string | null; orderStatus?: string | null; status: CommerceState; attempts: number; createdAt: Date; availableAt: Date; leaseExpiresAt: Date | null; lastError?: string | null; messageId?: string | null; sentAt?: Date | null };
+type Event = { id: string; key: string; type: CommerceType; text: string; locationAlertGrant?: string | null; recipient?: string | null; orderId?: string | null; orderStatus?: string | null; status: CommerceState; attempts: number; createdAt: Date; availableAt: Date; leaseExpiresAt: Date | null; lastError?: string | null; messageId?: string | null; sentAt?: Date | null };
 type Where = { id?: string; key?: string; type?: string | { in: string[] }; status?: string | { in: string[] }; createdAt?: { lt: Date }; availableAt?: { lte: Date }; leaseExpiresAt?: { lt: Date } };
 type Data = Partial<Omit<Event, "attempts">> & { attempts?: { increment: number } };
 const enabled: Settings = { enabled: true, cartAlerts: true, orderAlerts: true, paymentAlerts: true };
@@ -28,7 +28,9 @@ async function fixture(settings: Settings | null = enabled, initial: Partial<Eve
     && (!where.createdAt || event.createdAt < where.createdAt.lt) && (!where.availableAt || event.availableAt <= where.availableAt.lte)
     && (!where.leaseExpiresAt || Boolean(event.leaseExpiresAt && event.leaseExpiresAt < where.leaseExpiresAt.lt));
   const apply = (event: Event, data: Data) => { const { attempts, ...rest } = data; Object.assign(event, rest); if (attempts) event.attempts += attempts.increment; };
+  const location = { enabled: false };
   const db = {
+    visitorLocationPreference: { findFirst: async () => location.enabled ? { city: "Ivaté", state: "PR" } : null },
     order: { findUnique: async () => orderState },
     miaubyConfig: { findUnique: async () => settings },
     miaubyEvent: {
@@ -54,7 +56,7 @@ async function fixture(settings: Settings | null = enabled, initial: Partial<Eve
   const api = loaded.exports;
   const queue = (type: "order" | "payment", isTest = false, snapshot: Parameters<Api["queueCommerceOrder"]>[2] = order) => api.queueCommerceOrder(db as unknown as Parameters<Api["queueCommerceOrder"]>[0], type, snapshot, isTest);
   const processEvents = (send: Parameters<Api["processCommerceEvents"]>[1]) => api.processCommerceEvents(db as unknown as Parameters<Api["processCommerceEvents"]>[0], send);
-  return { events, queue, processEvents, orderState };
+  return { events, queue, processEvents, orderState, location };
 }
 const accepted = (id: string): BridgeResult => ({ ok: true, eventId: id, status: "accepted", messageId: "synthetic-message", accepted: true, delivered: null, uncertain: false, duplicate: false, retryable: false });
 const blocked = (id: string): BridgeResult => ({ ...accepted(id), ok: false, status: "blocked", messageId: null, accepted: false, retryable: true });
@@ -77,6 +79,22 @@ test("desativação após o claim cancela aviso de cliente antes de invocar tran
   await f.processEvents(async event => { sends++; return accepted(event.id); });
   assert.equal(sends, 0);
   assert.equal(f.events[0].status, "FAILED");
+});
+
+test("mensagem com cidade mantém o fingerprint e para antes do retry quando a autorização foi retirada", async () => {
+  const f = await fixture(enabled, [{ type: "cart", text: "Carrinho sintético", locationAlertGrant: "grant-test" }]);
+  f.location.enabled = true;
+  const sent: string[] = [];
+  await f.processEvents(async event => { sent.push(event.text); return blocked(event.id); });
+  assert.deepEqual(sent, ["Carrinho sintético\nCidade informada pelo visitante: Ivaté/PR"]);
+  assert.equal(f.events[0].text, "Carrinho sintético");
+  assert.equal(f.events[0].status, "PENDING");
+  f.events[0].availableAt = new Date(0);
+  f.location.enabled = false;
+  await f.processEvents(async event => { sent.push(event.text); return accepted(event.id); });
+  assert.equal(sent.length, 1);
+  assert.equal(f.events[0].status, "FAILED");
+  assert.equal(f.events[0].locationAlertGrant, null);
 });
 
 test("etapa superada, cancelamento, revisão, sandbox e receita pendente suspendem aviso antes do transporte", async () => {

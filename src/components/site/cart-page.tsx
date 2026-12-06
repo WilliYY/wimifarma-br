@@ -62,6 +62,7 @@ export function CartPage() {
       <div className="mx-auto max-w-7xl">
         <p className="text-xs font-black uppercase text-brand">Sua compra</p>
         <h1 className="mt-2 text-3xl font-black text-ink sm:text-4xl">Carrinho</h1>
+        <Link className="mt-3 inline-flex min-h-11 items-center rounded-sm text-xs font-bold text-muted underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand" href="/privacidade#preferencias-de-cidade">Compartilhar minha cidade (opcional)</Link>
         {hydrated && items.some(item => item.inventorySource === "DISTRIBUTOR") && <div className="mt-5"><SupplierPreparationNotice /></div>}
         {reviewMessage && <p role="status" className="mt-4 rounded-lg border border-line bg-white p-4 text-sm text-ink">{reviewMessage}</p>}
         {hydrated && emailReminder && (emailReminder.enabled || (emailReminder.eligible && items.length > 0)) && (

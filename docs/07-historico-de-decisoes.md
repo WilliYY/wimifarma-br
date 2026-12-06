@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-06 — Origem informada pelo visitante
+
+A loja oferece duas escolhas opcionais de localização por município e UF. Uma alimenta o painel ADMIN e a outra autoriza incluir a cidade em novos avisos Miauby de carrinhos de higiene e perfumaria. O cookie próprio mantém as escolhas por 30 dias. O CEP serve à consulta de município e não faz parte do registro de preferências. A fila confere a autorização antes de entregar o aviso à ponte e grava o histórico comercial sem a cidade. [Contrato de visitantes](31-visitas-do-site.md).
+
 ## 2026-12-04 — Saldo recente das distribuidoras na seleção semanal
 
 A seleção semanal passa a priorizar produtos de distribuidora com saldo literal recente, foto pública, perfil de frete revisado e preço elegível para o checkout. O saldo vincula o GTIN ao fornecedor que determina o preço e o histórico fica fora dos cartões. A rotação, o limite de 200 e o selo baseado em desconto real continuam no fluxo documentado em [Ofertas semanais](ofertas-semanais.md).

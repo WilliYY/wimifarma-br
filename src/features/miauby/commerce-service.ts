@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { cartAlertWithLocation } from "@/features/analytics/visitor-location";
 import { getPrisma } from "@/lib/prisma";
 import { classifyBridgeResult, formatCommerceOrder, type BridgeResult, type CommerceType } from "./commerce-rules";
 import { commerceConnection, commerceTransportStatus, sendCommerceEvent } from "./commerce-provider";
 
-type CommerceDb = Pick<PrismaClient, "miaubyConfig" | "miaubyEvent" | "order">;
+type CommerceDb = Pick<PrismaClient, "miaubyConfig" | "miaubyEvent" | "order"> & Partial<Pick<PrismaClient, "visitorLocationPreference">>;
 const defaults = { enabled: false, cartAlerts: true, orderAlerts: true, paymentAlerts: true, customerStatusAlerts: false };
 export async function queueCommerceOrder(tx: Prisma.TransactionClient, type: "order" | "payment", order: Parameters<typeof formatCommerceOrder>[1], isTest = false) {
   const config = await tx.miaubyConfig.findUnique({ where: { id: "commerce" } });
@@ -35,8 +36,8 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
   if (running) return; running = true;
   try {
     const now = new Date();
-    await db.miaubyEvent.updateMany({ where: { status: "PROCESSING", leaseExpiresAt: { lt: now } }, data: { status: "UNCERTAIN", lastError: "Envio interrompido; confira o WhatsApp antes de repetir." } });
-    await db.miaubyEvent.updateMany({ where: { type: "cart", status: "PENDING", createdAt: { lt: new Date(now.getTime() - 600_000) } }, data: { status: "FAILED", lastError: "Aviso de carrinho expirou." } });
+    await db.miaubyEvent.updateMany({ where: { status: "PROCESSING", leaseExpiresAt: { lt: now } }, data: { status: "UNCERTAIN", locationAlertGrant: null, lastError: "Envio interrompido; confira o WhatsApp antes de repetir." } });
+    await db.miaubyEvent.updateMany({ where: { type: "cart", status: "PENDING", createdAt: { lt: new Date(now.getTime() - 600_000) } }, data: { status: "FAILED", locationAlertGrant: null, lastError: "Aviso de carrinho expirou." } });
     const config = await db.miaubyConfig.findUnique({ where: { id: "commerce" } });
     const types: CommerceType[] = ["test"];
     if (config?.enabled) { if (config.cartAlerts) types.push("cart"); if (config.orderAlerts) types.push("order"); if (config.paymentAlerts) types.push("payment"); if (config.customerStatusAlerts) types.push("order_status"); }
@@ -71,12 +72,26 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
             continue;
           }
         }
-        const result = await send(snapshot);
+        const text = snapshot.type === "cart" && snapshot.locationAlertGrant && db.visitorLocationPreference
+          ? await cartAlertWithLocation({ visitorLocationPreference: db.visitorLocationPreference }, snapshot.text, snapshot.locationAlertGrant).catch(() => {
+            console.warn("MIAUBY_CART_LOCATION_LOOKUP_FAILED");
+            return snapshot.text;
+          })
+          : snapshot.text;
+        const includedLocation = text !== snapshot.text;
+        if (snapshot.type === "cart" && snapshot.attempts > 1 && snapshot.locationAlertGrant && !includedLocation) {
+          await db.miaubyEvent.update({ where: { id: event.id }, data: {
+            status: "FAILED", leaseExpiresAt: null, locationAlertGrant: null,
+            lastError: "Aviso de carrinho encerrado após indisponibilidade ou revogação da autorização de localização.",
+          } });
+          continue;
+        }
+        const result = await send({ ...snapshot, text });
         const status = classifyBridgeResult(result, event.id);
-        await db.miaubyEvent.update({ where: { id: event.id }, data: { status: status === "PENDING" && event.attempts >= 4 ? "FAILED" : status, messageId: status === "SENT" ? result.messageId : null, sentAt: status === "SENT" ? new Date() : null, availableAt: new Date(Date.now() + 60_000 * Math.min(event.attempts + 1, 5)), leaseExpiresAt: null, lastError: status === "SENT" ? null : status === "UNCERTAIN" ? "Resposta incerta; confira o WhatsApp antes de repetir." : "Transporte bloqueado ou indisponível." } });
+        await db.miaubyEvent.update({ where: { id: event.id }, data: { status: status === "PENDING" && event.attempts >= 4 ? "FAILED" : status, locationAlertGrant: status === "PENDING" && event.attempts < 4 && includedLocation ? snapshot.locationAlertGrant : null, messageId: status === "SENT" ? result.messageId : null, sentAt: status === "SENT" ? new Date() : null, availableAt: new Date(Date.now() + 60_000 * Math.min(event.attempts + 1, 5)), leaseExpiresAt: null, lastError: status === "SENT" ? null : status === "UNCERTAIN" ? "Resposta incerta; confira o WhatsApp antes de repetir." : "Transporte bloqueado ou indisponível." } });
       } catch {
         // A timeout may happen after WhatsApp accepted the message. Never blindly retry it.
-        await db.miaubyEvent.update({ where: { id: event.id }, data: { status: "UNCERTAIN", leaseExpiresAt: null, lastError: "Não foi possível confirmar o envio. Confira o WhatsApp antes de repetir." } });
+        await db.miaubyEvent.update({ where: { id: event.id }, data: { status: "UNCERTAIN", locationAlertGrant: null, leaseExpiresAt: null, lastError: "Não foi possível confirmar o envio. Confira o WhatsApp antes de repetir." } });
       }
     }
     await db.miaubyEvent.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 60 * 86_400_000) }, status: { in: ["SENT", "FAILED"] } } });

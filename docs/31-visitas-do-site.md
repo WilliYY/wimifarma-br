@@ -1,5 +1,11 @@
 # 31 - Visitantes do site
 
+## Cidade e UF informadas pelo visitante
+
+O rodapé e o carrinho levam a uma preferência opcional. O visitante pode informar CEP para consultar cidade e UF e autorizar separadamente a contagem no painel ADMIN e a exibição da cidade em avisos internos de carrinho. O CEP vai somente à consulta ViaCEP ou BrasilAPI. A preferência contém cidade, UF e as autorizações. O cookie HTTPOnly identifica essa preferência por até 30 dias e tem assinatura exclusiva para essa finalidade. O painel soma somente navegadores com a autorização ativa, com até dez cidades.
+
+O visitante pode retirar cada autorização mantendo a outra, sem repetir a consulta ao CEP. Salvar ou remover a preferência invalida a autorização de cidade vinculada a carrinhos ainda na fila. Para uma mensagem de higiene e perfumaria, a Miauby consulta a autorização antes de enviar à loja. O texto gravado no histórico não contém a cidade. Um aviso que já saiu para o provedor continua sujeito à entrega. Após um bloqueio do provedor, uma nova tentativa só usa a mesma cidade enquanto a autorização original estiver ativa. O prazo e a limpeza dos registros são tratados no servidor. [Preferências de cidade](preferencias-cidade-ux-2026-12-06.md).
+
 ## Contagem
 
 O dashboard apresenta `Navegadores registrados`: total de registros `SiteVisit`, um por identidade persistente de navegador. A descricao mostra quantos desses navegadores estiveram ativos nas ultimas 24 horas, usando `lastSeenAt`. F5, abrir novamente o site, navegar entre paginas e repetir visitas nao criam outro registro enquanto a identidade puder ser recuperada. O indicador separado `Visitantes online agora` usa a janela de dois minutos descrita abaixo.
