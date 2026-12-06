@@ -205,7 +205,7 @@ test("cards compactos mantêm benefícios fora do preço e altura uniforme sem e
       await expect(cards.getByText(/Consulte seu CEP para frete grátis|Consulte os detalhes|^Frete grátis$/)).toHaveCount(0);
       assert.ok(Math.max(...sizes) - Math.min(...sizes) < 1, `benefícios alteraram altura em ${width}px`);
       const first = cards.nth(0);
-      const off = await first.getByText("28% OFF", { exact: true }).boundingBox();
+      const off = await first.getByText("27% OFF", { exact: true }).boundingBox();
       const badgeRow = await first.locator("[data-product-badges]").boundingBox();
       const photo = await first.locator("[data-product-photo]").boundingBox();
       const cashback = await first.getByText(/cashback/).boundingBox();

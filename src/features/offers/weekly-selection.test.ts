@@ -100,6 +100,22 @@ test("o selo usa o desconto real da seleção sem arredondar para 90 nem anuncia
   assert.equal(weeklyOfferDiscount([exactly90]), 90);
 });
 
+test("o produto que sustenta o atalho abre a seleção, mesmo com mais de 200 promoções", () => {
+  const rows = Array.from({ length: 205 }, (_, i) => ({
+    ...product(String(i)), promotionalPrice: "10.00", supplierConfidence: 3, catalogClassification: perfume,
+  }));
+  const best = { ...product("oferta-90"), promotionalPrice: "2.00", catalogClassification: perfume };
+  const medication = { ...best, id: "medicamento", promotionalPrice: "0.20", catalogClassification: generic };
+  const soldOut = { ...best, id: "esgotado", stock: 0, promotionalPrice: "0.10" };
+  const selection = selectWeeklyOffers([...rows, medication, best, soldOut], date);
+  assert.equal(selection.length, 200);
+  assert.equal(new Set(selection.map(row => row.id)).size, 200);
+  assert.equal(selection[0].id, best.id);
+  assert.equal(weeklyOfferDiscount([selection[0]]), 90);
+  assert.equal(weeklyOfferDiscount(selection), 90);
+  assert.ok(!selection.some(row => row.id === soldOut.id));
+});
+
 test("saldo recente do fornecedor que define o preço qualifica mesmo após vencer a cotação antiga", () => {
   const now = date.getTime();
   const ean = "01234567890128";

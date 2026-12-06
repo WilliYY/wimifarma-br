@@ -13,11 +13,10 @@ type OfferProduct = {
 
 /** Use the same comparison as the public card; Pix is selected only at checkout. */
 export function productOfferDiscount(product: OfferProduct): number | null {
-  const price = Number(product.price);
-  const sale = Number(product.promotionalPrice ?? product.price);
-  if (!Number.isFinite(price) || !Number.isFinite(sale) || price <= 0 || sale <= 0) return null;
-  if (!product.promotionalPrice || sale >= price) return null;
-  const percent = Math.round((price - sale) * 100 / price);
+  const price = Math.round(Number(product.price) * 100);
+  const sale = Math.round(Number(product.promotionalPrice) * 100);
+  if (!Number.isSafeInteger(price) || !Number.isSafeInteger(sale) || sale <= 0 || sale >= price) return null;
+  const percent = Math.floor((price - sale) * 100 / price);
   return percent >= 1 ? percent : null;
 }
 

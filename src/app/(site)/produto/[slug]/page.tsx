@@ -45,6 +45,7 @@ import { productKitPricing } from "@/features/products/kit-pricing";
 import { requiresPurchaseAssistance } from "@/features/products/purchase-policy";
 import { supplierOfferInclude, toPickupSaleProduct, toSaleProduct } from "@/features/supplier-catalog/commerce";
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
+import { productOfferDiscount } from "@/features/offers/daily-rotation";
 import { ProductPmcPrice } from "@/components/site/product-pmc";
 
 export const dynamic = "force-dynamic";
@@ -185,7 +186,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const currentPrice = Number(pickup.promotionalPrice ?? pickup.price);
   const hasPromotion = Boolean(product.promotionalPrice && currentPrice < normalPrice);
   const saving = hasPromotion ? normalPrice - currentPrice : 0;
-  const discountPercentage = hasPromotion ? Math.round((saving / normalPrice) * 100) : 0;
+  const discountPercentage = hasPromotion ? productOfferDiscount(pickup) : null;
   const pmc = product.pmcReference;
   const pmcSavings = pmc && canDisplayPmcSavings(product) ? pmcSavingsPercent(pmc.amountCents, Math.round(currentPrice * 100)) : null;
   const productStructuredData = buildProductStructuredData({
@@ -266,7 +267,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                   {hasPromotion ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-muted">De <del>{formatCurrency(normalPrice)}</del></span>
-                      {!pmc || canDisplayPmcSavings(product) ? <span className="rounded-full bg-brand px-2.5 py-1 text-xs font-bold text-white">−{discountPercentage}%</span> : null}
+                      {discountPercentage !== null && (!pmc || canDisplayPmcSavings(product)) ? <span className="rounded-full bg-brand px-2.5 py-1 text-xs font-bold text-white">−{discountPercentage}%</span> : null}
                     </div>
                   ) : null}
                   <div className="mt-1 flex flex-wrap items-baseline gap-x-2">

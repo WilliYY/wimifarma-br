@@ -25,3 +25,5 @@ A prioridade de promoção considera somente a redução real do preço cadastra
 Dentro das promoções e dos itens no preço atual, a seleção alterna genéricos classificados como isentos de prescrição e perfumaria. Os demais itens elegíveis completam o espaço de cada grupo. A rotação segue o calendário de Brasília e as regras de saldo, evidência recente e preço continuam em vigor.
 
 O atalho da página inicial calcula o maior desconto percentual sobre o preço regular dos produtos da seleção semanal que não sejam medicamentos. O selo arredonda para baixo e aparece apenas com redução real de pelo menos 1%. Sem desconto elegível, aparece o ícone anterior. O percentual varia com preço, vigência e disponibilidade e não depende do PMC nem de desconto de pagamento.
+
+Na ordem inicial da vitrine, o primeiro cartão é o produto disponível que sustenta o percentual do atalho. Em caso de empate prevalece a ordem semanal. O atalho, o cartão e a ficha calculam o desconto sobre os mesmos valores em centavos e exibem somente o percentual inteiro já atingido. Uma redução de R$ 100,00 para R$ 10,01 exibe 89%. Para R$ 10,00, exibe 90%.

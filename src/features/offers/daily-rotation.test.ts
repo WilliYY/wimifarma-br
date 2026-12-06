@@ -17,6 +17,12 @@ test("ofertas usam somente promoção real, independentemente do PMC", () => {
   assert.equal(productOfferDiscount({ ...medicine, catalogClassification: { ...otc, otc: false } }), null);
 });
 
+test("o percentual público usa centavos e só chega a 90% quando o preço comprova", () => {
+  assert.equal(productOfferDiscount(item("kit", { price: "6.90", promotionalPrice: "4.99" })), 27);
+  assert.equal(productOfferDiscount(item("abaixo", { price: "100.00", promotionalPrice: "10.01" })), 89);
+  assert.equal(productOfferDiscount(item("exato", { price: "4.10", promotionalPrice: "0.41" })), 90);
+});
+
 test("seleção não cria desconto Pix nem inclui indisponíveis, receita ou Popular", () => {
   assert.equal(isDiscountedOffer(item("no-promo", { promotionalPrice: null })), false);
   for (const patch of [{ stock: 0 }, { requiresPrescription: true }, { isPopularPharmacy: true }, { prescriptionType: "CONTROLLED" }, { prescriptionType: "ORDINARY" }, { prescriptionType: "ANTIMICROBIAL" }]) {

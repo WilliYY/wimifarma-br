@@ -2,7 +2,7 @@ import { resolveCommerceTerms, resolveSupplierOffer, type CommerceProduct } from
 import { brasiliaDay, dailyRank } from "@/features/products/home-collections";
 import { groupCategoryNames } from "@/features/products/home-shortcuts";
 import { classificationIsConsistent, readClassification } from "@/features/products/catalog-operations";
-import { isDiscountedOffer } from "./daily-rotation";
+import { isDiscountedOffer, productOfferDiscount } from "./daily-rotation";
 import { publicProductImageUrl } from "@/features/product-images/private-supplier-policy";
 import { pixDiscountCents } from "@/features/payments/pix-discount";
 import { permittedShippingServices, requiresPharmacyShippingSupport } from "@/features/shipping/eligibility";
@@ -154,20 +154,28 @@ export function selectWeeklyOffers<T extends WeeklyProduct>(products: readonly T
   const chooseByStockConfidence = (rows: T[]) => [3, 2, 1, 0]
     .flatMap(confidence => choose(rows.filter(row => (row.supplierConfidence ?? 0) === confidence)));
   // Real promotions stay ahead of the products selected at their current price.
-  return [...chooseByStockConfidence(eligible.filter(isDiscountedOffer)),
-    ...chooseByStockConfidence(eligible.filter(product => !isDiscountedOffer(product)))].slice(0, WEEKLY_OFFER_TARGET);
+  const promotions = chooseByStockConfidence(eligible.filter(isDiscountedOffer));
+  const featured = highestAdvertisableOffer(promotions);
+  if (featured) {
+    const index = promotions.indexOf(featured.product);
+    promotions.splice(index, 1);
+    promotions.unshift(featured.product);
+  }
+  return [...promotions, ...chooseByStockConfidence(eligible.filter(product => !isDiscountedOffer(product)))].slice(0, WEEKLY_OFFER_TARGET);
 }
 
-/** Public claim from the unfiltered weekly selection. A fractional discount never rounds up. */
-export function weeklyOfferDiscount(products: readonly WeeklyProduct[]): number | null {
-  let maximum = 0;
+function highestAdvertisableOffer<T extends WeeklyProduct>(products: readonly T[]) {
+  let best: { product: T; discount: number } | null = null;
   for (const product of products) {
     if (readClassification(product.catalogClassification).kind === "MEDICINE" ||
       hasMedicineCategory(product) || !isDiscountedOffer(product)) continue;
-    const price = Math.round(Number(product.price) * 100);
-    const sale = Math.round(Number(product.promotionalPrice) * 100);
-    if (sale <= 0 || sale >= price) continue;
-    maximum = Math.max(maximum, Math.floor((price - sale) * 100 / price));
+    const discount = productOfferDiscount(product);
+    if (discount !== null && (!best || discount > best.discount)) best = { product, discount };
   }
-  return maximum || null;
+  return best;
+}
+
+/** Percentage shown on the shortcut for the same available weekly selection. */
+export function weeklyOfferDiscount(products: readonly WeeklyProduct[]): number | null {
+  return highestAdvertisableOffer(products)?.discount ?? null;
 }
