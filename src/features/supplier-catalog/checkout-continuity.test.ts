@@ -94,26 +94,21 @@ test("continuidade no checkout preserva bloqueios por indisponibilidade, preço 
   assert.equal(controlled.reservations.length, 0);
 });
 
-test("saldo zero admite somente solicitação de retirada presencial após confirmação da farmácia", async () => {
+test("checkout real recusa novas retiradas e entregas com saldo zero", async () => {
   const f = await fixture();
   f.offer.stockQuantity = 0;
   assert.equal(toSaleProduct(f.product).availableForPurchase, false);
-  for (const changes of [{ fulfillmentMethod: "DELIVERY" }, { paymentMethod: "PIX" }, { paymentMethod: "ONLINE" }]) {
-    await assert.rejects(f.run(1400, changes), /retirada.*confirmação/i);
+
+  for (const changes of [{}, { fulfillmentMethod: "DELIVERY" }, { paymentMethod: "PIX" }, { paymentMethod: "ONLINE" }]) {
+    await assert.rejects(f.run(1400, changes), /Estoque insuficiente/);
   }
-  await assert.rejects(f.run(1300));
+
   assert.equal(f.saved(), undefined);
-  assert.equal(f.reservations.length, 0);
-  await f.run();
-  assert.equal(f.saved()?.pickupRequiresConfirmation, true);
-  assert.equal(f.saved()?.totalCents, 5600);
-  assert.equal(f.saved()?.preparationReadyAt, undefined);
-  assert.equal(f.saved()?.onlinePayment, undefined);
   assert.equal(f.reservations.length, 0);
   assert.equal(f.offer.stockQuantity, 0);
 });
 
-test("retirada a confirmar preserva bloqueios de oferta inválida e atendimento assistido", async () => {
+test("saldo zero preserva bloqueios de oferta inválida e atendimento assistido", async () => {
   const invalid = await fixture();
   Object.assign(invalid.offer, { stockQuantity: 0, available: false });
   await assert.rejects(invalid.run());

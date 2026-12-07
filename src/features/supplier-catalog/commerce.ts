@@ -147,10 +147,6 @@ export function resolvePickupConfirmationOffer(product: CommerceProduct, quantit
 }
 
 export function toPickupSaleProduct<T extends CommerceProduct>(product: T, now = Date.now()) {
-  const sale = toSaleProduct(product, now);
-  const offer = sale.availableForPurchase ? null : resolvePickupConfirmationOffer(product, 1, now);
-  return offer ? {
-    ...sale, price: (offer.unitPriceCents / 100).toFixed(2), stock: offer.purchaseLimit, purchaseLimit: offer.purchaseLimit,
-    pickupRequiresConfirmation: true,
-  } : { ...sale, pickupRequiresConfirmation: false };
+  // New pickups share the storefront's availability. Existing requests retain their saved status.
+  return { ...toSaleProduct(product, now), pickupRequiresConfirmation: false };
 }

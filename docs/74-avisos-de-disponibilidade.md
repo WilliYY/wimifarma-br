@@ -8,6 +8,8 @@ O cliente autenticado escolhe um ou ambos os canais e autoriza o contato especif
 
 A elegibilidade usa a disponibilidade comercial canônica, incluindo validade da oferta, custo, preço, cotas, reservas e consumo. Produtos inativos/apagados e itens que exigem atendimento assistido não aceitam inscrição. Controlados, classificações pendentes e Farmácia Popular mantêm o atendimento humano; o recurso não libera compra, pagamento ou dispensação.
 
+Desde 07/12/2026, a retirada segue a mesma disponibilidade comercial da vitrine. Quando a oferta da distribuidora tem saldo zerado e nenhuma outra oferta é apta, a ficha exibe **Avise-me** e o checkout impede uma nova solicitação de retirada, inclusive a partir de um carrinho antigo. A compra para retirada volta a ficar disponível quando uma oferta comercial volta a ser apta. Cada solicitação registrada antes dessa mudança conserva seu estado no pedido.
+
 ## Equipe e envio
 
 Em `/admin/avisos-estoque`, ADMIN e MANAGER consultam solicitações válidas, com filtro **Prontos para avisar**. A disponibilidade é conferida novamente ao registrar contato. Cada canal tem seu próprio estado; o aviso só é concluído depois de ambos os canais escolhidos terem o contato registrado. Abrir um rascunho não registra envio nem comprova entrega. A equipe confere o destinatário, envia a mensagem e usa **Marcar contato feito**.

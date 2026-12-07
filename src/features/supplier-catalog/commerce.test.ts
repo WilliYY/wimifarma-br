@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { gtinVariants, normalizeGtin, resolveSupplierOffer, toSaleProduct, withCommerceAvailability } from "./commerce";
+import { prepareCheckoutOrder } from "@/features/orders/checkout";
+import { restockAvailability } from "@/features/restock/rules";
+import { gtinVariants, normalizeGtin, resolveSupplierOffer, toPickupSaleProduct, toSaleProduct, withCommerceAvailability } from "./commerce";
 import { isCheapItemFloorEligibleClassification, readApprovedCheapItemFloor } from "./quote-policy";
 
 test("DTO de venda corrige somente identidade Cimegripe conferida e preserva regras comerciais e registro original", () => {
@@ -24,6 +26,27 @@ test("DTO de venda corrige somente identidade Cimegripe conferida e preserva reg
 const now = Date.parse("2026-10-17T15:00:00Z");
 const offer = { id: "offer-a", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, retailCeilingCents: 2000, available: true, stockQuantity: null, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(now - 1000), validUntil: new Date(now + 1000) };
 const product = { inventorySource: "DISTRIBUTOR" as const, ean: "1234567890128", eanNormalized: offer.eanNormalized, stock: 17, price: "99.00", promotionalPrice: "98.00", supplierOffers: [offer] };
+
+test("retirada usa Avise-me com saldo zero e reabre com saldo elegível", () => {
+  const empty = { ...offer, stockQuantity: 0 };
+  const row = { ...product, id: "test-pickup", name: "Produto sintético", slug: "test-pickup",
+    status: "ACTIVE" as const, deletedAt: null, stock: 0, requiresPrescription: false, isPopularPharmacy: false, supplierOffers: [empty] };
+  const unavailable = toPickupSaleProduct(row, now);
+  assert.equal(unavailable.pickupRequiresConfirmation, false);
+  assert.equal(unavailable.stock, 0);
+  assert.deepEqual(restockAvailability(row, now), { eligible: true, available: false });
+  const staleCart = prepareCheckoutOrder([unavailable], [{ productId: row.id, quantity: 1, expectedUnitPriceCents: 1600 }]);
+  assert.equal(staleCart.ok ? null : staleCart.code, "OUT_OF_STOCK");
+
+  const alternative = { ...offer, id: "offer-b", supplier: "DM", stockQuantity: 2 };
+  const replenished = { ...row, supplierOffers: [empty, alternative] };
+  const available = toPickupSaleProduct(replenished, now);
+  assert.equal(available.pickupRequiresConfirmation, false);
+  assert.equal(available.availableForPurchase, true);
+  assert.deepEqual(restockAvailability(replenished, now), { eligible: true, available: true });
+  assert.equal(prepareCheckoutOrder([available], [{ productId: row.id, quantity: 1, expectedUnitPriceCents: 1600 }]).ok, true);
+  assert.equal(toPickupSaleProduct({ ...row, inventorySource: "PHARMACY", stock: 2 }, now).stock, 2);
+});
 
 const hygieneClassification = { kind: "HYGIENE", medicineClass: "UNCLASSIFIED", ethical: false, otc: false };
 const approvedBasis = { ean: offer.eanNormalized, unitCostCents: 100, cheapItemFloor: { version: 1, unitPriceCents: 500 } };
