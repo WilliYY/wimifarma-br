@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, Coins, Gift, HeartPulse, Pill, Plus, Sparkles, Tag, Truck } from "lucide-react";
 import { useBlackFridayCampaign } from "./black-friday-provider";
+import { useChristmasCampaign } from "./christmas-campaign";
 import styles from "./announcement-bar.module.css";
 
 const announcements = [
@@ -42,10 +43,24 @@ const blackFridayAnnouncement = {
   href: "/catalogo",
 } as const;
 
-function AnimatedScene({ theme }: { theme: typeof announcements[number]["theme"] | "black-friday" }) {
+const christmasAnnouncement = {
+  theme: "christmas",
+  title: "Ofertas de Natal",
+  detail: "Seleção da Wimifarma",
+  highlight: "Até 25 de dezembro",
+  action: "Ver ofertas",
+  href: "/ofertas",
+} as const;
+
+function AnimatedScene({ theme }: { theme: typeof announcements[number]["theme"] | "black-friday" | "christmas" }) {
   return (
     <span aria-hidden="true" className={styles.scene}>
-      {theme === "black-friday" ? (
+      {theme === "christmas" ? (
+        <>
+          <span className={styles.gift}><Gift strokeWidth={1.8} /></span>
+          <Sparkles className={styles.twinkle} />
+        </>
+      ) : theme === "black-friday" ? (
         <>
           <span className={styles.gift}><Tag strokeWidth={1.8} /></span>
           <Sparkles className={styles.twinkle} />
@@ -76,7 +91,11 @@ function AnimatedScene({ theme }: { theme: typeof announcements[number]["theme"]
 
 export function AnnouncementBar() {
   const blackFridayActive = useBlackFridayCampaign();
-  const slides = useMemo(() => blackFridayActive ? [blackFridayAnnouncement, ...announcements] : announcements, [blackFridayActive]);
+  const christmasActive = useChristmasCampaign();
+  const slides = useMemo(() => {
+    if (christmasActive) return [christmasAnnouncement, ...announcements];
+    return blackFridayActive ? [blackFridayAnnouncement, ...announcements] : announcements;
+  }, [blackFridayActive, christmasActive]);
   const [active, setActive] = useState(0);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);

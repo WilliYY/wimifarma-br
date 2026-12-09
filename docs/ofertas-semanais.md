@@ -1,5 +1,13 @@
 # Ofertas: seleção semanal disponível
 
+## Natal de 2026
+
+De 9 a 25 de dezembro, pelo horário de Brasília, a faixa do cabeçalho anuncia as Ofertas de Natal em toda a loja. A home e `/ofertas` exibem o banner com a marca oficial. O botão da home leva a `/ofertas`. Nessa página, o botão vai à seleção.
+
+O selo individual destaca descontos reais de produtos disponíveis com estoque próprio nas categorias promocionais de higiene, beleza e bomboniere. Itens de distribuidoras atualmente chegam à vitrine com preço comercial sem preço promocional separado. Produtos no preço atual, indisponíveis, fichas de consulta, medicamentos e categorias com alimentação infantil sem classificação promocional ficam fora do selo individual. Preço, estoque e seleção semanal seguem as regras abaixo.
+
+Banner, faixa e selo saem automaticamente em 26/12/2026 às 00h de Brasília. Uma aba que já está aberta atualiza na virada ou ao voltar de suspensão. O cabeçalho semanal anterior reaparece na mesma rota. A vigência fica em `src/features/offers/christmas.ts`, com artes em `public/campaigns/natal-2026/`.
+
 A rota `/ofertas` reúne até 200 produtos elegíveis. Promoções reais têm prioridade. Quando houver menos de 200 promoções, a seleção completa a meta com produtos disponíveis no preço atual. Esses cartões recebem o texto **Preço atual**. O desconto e a comparação de preço continuam sendo calculados pelas regras existentes do cartão.
 
 A página destaca a seleção da semana e organiza os cartões em até quatro colunas no desktop. Itens sem desconto exibem **Preço atual** no cartão. A navegação por categorias, os filtros, a ordenação e a compra continuam na própria página.

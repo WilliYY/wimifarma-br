@@ -14,6 +14,8 @@ import { ClubSummaryProvider } from "@/hooks/club-summary-provider";
 import { cartEmailReminderOwner } from "@/features/communications/cart-email-reminder-owner";
 import { BlackFridayProvider } from "@/components/site/black-friday-provider";
 import { isBlackFridayActive } from "@/features/offers/black-friday";
+import { ChristmasCampaignProvider } from "@/components/site/christmas-campaign";
+import { isChristmasCampaignActive } from "@/features/offers/christmas";
 
 export default async function SiteLayout({
   children,
@@ -27,13 +29,15 @@ export default async function SiteLayout({
     <CartProvider emailReminderOwner={session?.user.role === "CUSTOMER" && session.user.id ? cartEmailReminderOwner(session.user.id) : undefined}>
       <ClubSummaryProvider key={viewer?.key ?? "anonymous"} ownerKey={viewer?.key ?? null}>
         <BlackFridayProvider initialActive={isBlackFridayActive()}>
-          <script dangerouslySetInnerHTML={{ __html: serializeProductStructuredData(siteStructuredData()) }} type="application/ld+json" />
-          <SiteVisitTracker />
-          <Suspense fallback={null}><ShoppingNavigationTracker /></Suspense>
-          <SiteHeader />
-          <main className="flex-1">{children}</main>
-          <FloatingWhatsApp viewer={viewer} />
-          <SiteFooter />
+          <ChristmasCampaignProvider initialActive={isChristmasCampaignActive()}>
+            <script dangerouslySetInnerHTML={{ __html: serializeProductStructuredData(siteStructuredData()) }} type="application/ld+json" />
+            <SiteVisitTracker />
+            <Suspense fallback={null}><ShoppingNavigationTracker /></Suspense>
+            <SiteHeader />
+            <main className="flex-1">{children}</main>
+            <FloatingWhatsApp viewer={viewer} />
+            <SiteFooter />
+          </ChristmasCampaignProvider>
         </BlackFridayProvider>
       </ClubSummaryProvider>
     </CartProvider>

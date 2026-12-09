@@ -12,6 +12,7 @@ import type { PublicBrand } from "@/features/products/brands";
 import type { HomeShortcutItem } from "@/features/products/home-shortcuts";
 import type { HomeCollections } from "@/features/products/home-collections";
 import { CustomerReviews } from "./customer-reviews";
+import { ChristmasBanner } from "./christmas-campaign";
 
 export type HomeReview = {
   comment: string;
@@ -32,6 +33,7 @@ export function HomePage({ brands = [], collections, customerReviews, shortcuts 
   return <CatalogShippingProvider>
     <section className="pharma-clouds bg-white pt-36 sm:pt-40 lg:pt-56">
       <h1 className="sr-only">Wimifarma</h1>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"><ChristmasBanner placement="home" /></div>
       <HomeShortcuts items={shortcuts} />
       <div className="px-4 sm:px-6 lg:px-8"><div className="mx-auto max-w-7xl"><HomeMediaGallery /></div></div>
     </section>

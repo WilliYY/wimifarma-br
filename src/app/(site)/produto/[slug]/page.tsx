@@ -47,6 +47,8 @@ import { supplierOfferInclude, toPickupSaleProduct, toSaleProduct } from "@/feat
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
 import { productOfferDiscount } from "@/features/offers/daily-rotation";
 import { ProductPmcPrice } from "@/components/site/product-pmc";
+import { ChristmasOfferBadge } from "@/components/site/christmas-campaign";
+import { canShowChristmasOffer } from "@/features/offers/christmas";
 
 export const dynamic = "force-dynamic";
 
@@ -185,6 +187,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const normalPrice = Number(pickup.price);
   const currentPrice = Number(pickup.promotionalPrice ?? pickup.price);
   const hasPromotion = Boolean(product.promotionalPrice && currentPrice < normalPrice);
+  const christmasOffer = canShowChristmasOffer(pickup);
   const saving = hasPromotion ? normalPrice - currentPrice : 0;
   const discountPercentage = hasPromotion ? productOfferDiscount(pickup) : null;
   const pmc = product.pmcReference;
@@ -263,6 +266,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 </div>
 
                 <div className="mt-4 rounded-xl bg-brand-soft/70 p-4 sm:mt-5 sm:rounded-2xl sm:p-5">
+                  {christmasOffer ? <ChristmasOfferBadge className="mb-1 block" /> : null}
                   {pmc ? <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><ProductPmcPrice reference={pmc} showReference={pmcSavings !== null} /></div> : null}
                   {hasPromotion ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
