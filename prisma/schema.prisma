@@ -227,6 +227,8 @@ model Product {
   brand                String?
   category             String?
   description          String?
+  seoTitle             String?
+  seoDescription       String?
   activeIngredients    String[]      @default([])
   searchTerms          String[]      @default([])
   searchText           String        @default("")

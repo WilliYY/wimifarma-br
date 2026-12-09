@@ -2,6 +2,7 @@ import Link from "next/link";
 import { productImageAlt } from "@/features/products/image-placeholder";
 import { publicProductImageUrl, publicProductImageUrls } from "@/features/product-images/private-supplier-policy";
 import type { Metadata } from "next";
+import { resolveProductEditorialMetadata } from "@/features/products/editorial-metadata";
 import { notFound } from "next/navigation";
 import { breadcrumbData, categoryPath } from "@/lib/seo";
 import {
@@ -106,14 +107,17 @@ function serializeProduct(raw: ProductRecord): RelatedProductCardItem {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const record = await getPrisma().product.findFirst({
-    select: { activeIngredients: true, catalogClassification: true, brand: true, category: true, description: true, ean: true, imageUrl: true, imageUrls: true, isPopularPharmacy: true, name: true, prescriptionType: true, inventorySource: true, requiresPrescription: true },
+    select: { seoTitle: true, seoDescription: true, activeIngredients: true, catalogClassification: true, brand: true, category: true, description: true, ean: true, imageUrl: true, imageUrls: true, isPopularPharmacy: true, name: true, prescriptionType: true, inventorySource: true, requiresPrescription: true },
     where: { slug, status: "ACTIVE" },
   });
   if (!record) return {};
   const product = normalizeVerifiedMedicineProduct(record);
   const imageUrl = publicProductImageUrl(product);
   const images = imageUrl ? [imageUrl, ...publicProductImageUrls(product)] : undefined;
-  const description = buildProductMetaDescription({ ...product, description: buildPublicProductDescription({ ...product, slug }) });
+  const { title, description } = resolveProductEditorialMetadata(record, {
+    title: product.name,
+    description: buildProductMetaDescription({ ...product, description: buildPublicProductDescription({ ...product, slug }) }),
+  });
   const productUrl = `/produto/${encodeURIComponent(slug)}`;
   return {
     alternates: { canonical: productUrl },
@@ -121,16 +125,16 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     openGraph: {
       description,
       images: images?.map(url => ({ alt: productImageAlt(product.name, url), url })),
-      title: product.name,
+      title,
       type: "website",
       url: productUrl,
     },
-    title: product.name,
+    title,
     twitter: {
       card: "summary_large_image",
       description,
       images,
-      title: product.name,
+      title,
     },
   };
 }

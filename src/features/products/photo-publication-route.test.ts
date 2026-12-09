@@ -16,6 +16,7 @@ async function harness(existing: boolean, withPhoto = false, status = "ACTIVE", 
     inventorySource: identity.inventorySource ?? "DISTRIBUTOR", requiresPrescription: false, prescriptionType: "UNREVIEWED", isPopularPharmacy: false,
     catalogClassification: { kind: "UNCLASSIFIED", medicineClass: "UNCLASSIFIED", ethical: false, otc: false },
     cashbackEnabled: false, cashbackRateBps: 200,
+    seoTitle: "Título editorial aprovado", seoDescription: "Resumo editorial aprovado.", description: null,
     imageUrl: withPhoto ? "/uploads/products/photo.webp" : null, imageAssetId: withPhoto ? "asset" : null, imageUrls: [],
     price: "10.00", promotionalPrice: null, supplierMarkupBps: 6000, supplierOffers: [], createdAt: new Date(version), updatedAt: new Date(version), shippingProfile: null as unknown };
   const writes: Record<string, unknown>[] = [], audits: unknown[] = [];
@@ -93,6 +94,22 @@ test("PATCH sem status preserva ACTIVE ou DRAFT ao atualizar preço e estoque", 
     assert.equal(f.writes[0].price, 12);
     assert.equal(f.writes[0].stock, 5);
   }
+});
+
+test("PATCH invalida metadados editoriais ao mudar descrição ou identidade", async () => {
+  for (const changes of [{ description: "Nova descrição visível." }, { name: "Outra apresentação 30 mL" }, { name: "PRODUTO SINTÉTICO" }, { brand: "Outra marca" }, { ean: "7896181915546" }]) {
+    const f = await harness(true, false, "DRAFT", "ADMIN", { inventorySource: "PHARMACY" });
+    assert.equal((await f.run({ ...changes, status: "DRAFT" })).status, 200);
+    assert.equal(f.product.seoTitle, null);
+    assert.equal(f.product.seoDescription, null);
+  }
+});
+
+test("PATCH preserva metadados editoriais em alteração comercial e rejeita injeção de overrides", async () => {
+  const f = await harness(true, false, "DRAFT", "ADMIN", { inventorySource: "PHARMACY" });
+  assert.equal((await f.run({ price: 12, status: "DRAFT", seoTitle: "Injetado", seoDescription: "Injetado" })).status, 200);
+  assert.equal(f.product.seoTitle, "Título editorial aprovado");
+  assert.equal(f.product.seoDescription, "Resumo editorial aprovado.");
 });
 
 test("novo produto físico aceita EAN válido ou ausente e recusa EAN inválido", async () => {

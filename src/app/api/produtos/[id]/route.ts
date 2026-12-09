@@ -225,6 +225,10 @@ export async function PATCH(
           brand: normalizeOptional(productData.brand) ?? null,
           category: normalizeOptional(productData.category) ?? null,
           description: normalizeOptional(productData.description) ?? null,
+          // A changed identity or visible description requires fresh editorial approval.
+          ...(identityChanged || productData.name !== current.name || (normalizeOptional(productData.description) ?? null) !== (current.description ?? null)
+            ? { seoTitle: null, seoDescription: null }
+            : {}),
           ean: normalizeOptional(productData.ean) ?? null,
           eanNormalized: canonicalEan,
           featuredPosition,

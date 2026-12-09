@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-09 — Metadados editoriais separados da identidade do produto
+
+`Product.seoTitle` e `Product.seoDescription` são opcionais e substituem somente título e resumo de metadados, Open Graph e Twitter, conservando o fallback automático. Nome, descrição visível, canonical, JSON-LD e regras comerciais permanecem independentes. O PATCH comum limpa ambos ao mudar identidade, nome ou descrição; preencher os campos exige operação editorial autorizada, sem interface nova ou backfill nesta mudança. Migration aditiva e contrato em [SEO automático](25-seo-automatico-e-lixeira.md).
+
 ## 2026-12-06 — Origem informada pelo visitante
 
 A loja oferece duas escolhas opcionais de localização por município e UF. Uma alimenta o painel ADMIN e a outra autoriza incluir a cidade em novos avisos Miauby de carrinhos de higiene e perfumaria. O cookie próprio mantém as escolhas por 30 dias. O CEP serve à consulta de município e não faz parte do registro de preferências. A fila confere a autorização antes de entregar o aviso à ponte e grava o histórico comercial sem a cidade. [Contrato de visitantes](31-visitas-do-site.md).
