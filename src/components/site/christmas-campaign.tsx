@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { TreePine } from "lucide-react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { christmasCampaign, isChristmasCampaignActive } from "@/features/offers/christmas";
 
@@ -35,8 +36,14 @@ export function useChristmasCampaign() {
   return useContext(ChristmasContext);
 }
 
-export function ChristmasOfferBadge({ className = "" }: { className?: string } = {}) {
-  return useChristmasCampaign() ? (
-    <Image alt="Oferta de Natal" className={`h-auto w-28 max-w-full shrink-0 sm:w-32 ${className}`} height={117} src="/campaigns/natal-2026/selo.webp" width={640} sizes="(min-width: 640px) 128px, 112px" />
-  ) : null;
+export function ChristmasProductBadge({ offer = false, className = "" }: { offer?: boolean; className?: string }) {
+  if (!useChristmasCampaign()) return null;
+  if (offer) return (
+    <Image alt="Oferta de Natal" className={`h-auto w-28 max-w-full shrink-0 sm:w-32 ${className}`} data-christmas-label="offer" height={117} src="/campaigns/natal-2026/selo.webp" width={640} sizes="(min-width: 640px) 128px, 112px" />
+  );
+  return (
+    <span aria-hidden="true" className={`inline-flex w-fit max-w-full items-center gap-1 rounded-full border border-[#d9af68] bg-[#fff7e5] px-2 py-1 text-[0.65rem] font-bold leading-tight text-[#641628] ${className}`} data-christmas-label="store">
+      <TreePine aria-hidden="true" className="size-3 shrink-0" /> Natal Wimifarma
+    </span>
+  );
 }

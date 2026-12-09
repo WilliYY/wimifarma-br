@@ -4,7 +4,7 @@
 
 De 9 a 25 de dezembro, pelo horário de Brasília, a faixa do cabeçalho anuncia as Ofertas de Natal em toda a loja e leva a `/ofertas`. A página usa o cabeçalho padrão da seleção semanal.
 
-O selo individual destaca descontos reais de produtos disponíveis com estoque próprio nas categorias promocionais de higiene, beleza e bomboniere. Itens de distribuidoras atualmente chegam à vitrine com preço comercial sem preço promocional separado. Produtos no preço atual, indisponíveis, fichas de consulta, medicamentos e categorias com alimentação infantil sem classificação promocional ficam fora do selo individual. Preço, estoque e seleção semanal seguem as regras abaixo.
+A etiqueta institucional **Natal Wimifarma** aparece nos cartões e fichas públicas, na busca e nas sugestões da Miauby. Ela também acompanha itens no preço atual, produtos indisponíveis e fichas de consulta. **Oferta de Natal** indica desconto real e segue a disponibilidade e a elegibilidade promocional de produtos com estoque próprio em higiene, beleza e bomboniere. As sugestões usam a etiqueta institucional, pois o estoque de cada item é conferido na ficha. Os indicadores comerciais de preço, estoque e compra seguem as regras abaixo.
 
 Faixa e selo saem automaticamente em 26/12/2026 às 00h de Brasília. Uma aba que já está aberta atualiza na virada ou ao voltar de suspensão. A vigência fica em `src/features/offers/christmas.ts`, com o selo em `public/campaigns/natal-2026/`.
 

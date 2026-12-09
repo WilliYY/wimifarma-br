@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MessageCircle } from "lucide-react";
 import { ProductImagePlaceholder } from "@/components/site/product-image-placeholder";
+import { ChristmasProductBadge } from "@/components/site/christmas-campaign";
 import { getPublicCatalogIdentityByGtin } from "@/features/catalog-identities/public-query";
 import { pharmacyLegalDetails } from "@/lib/site";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
@@ -37,6 +38,7 @@ export default async function ConsultationProductPage({ params }: Props) {
             <ProductImagePlaceholder className="h-60 w-full p-8" />
           </span>
           <div className="min-w-0">
+            <ChristmasProductBadge className="mb-2" />
             <p className="text-sm font-semibold text-muted">{product.categoryName ?? "Catálogo"}</p>
             <h1 className="mt-3 break-words text-2xl font-black leading-tight text-ink sm:text-3xl">{product.name}</h1>
             <p className="mt-4 break-all text-sm text-muted">EAN: {product.ean}</p>

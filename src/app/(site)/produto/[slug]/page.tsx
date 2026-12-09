@@ -47,7 +47,7 @@ import { supplierOfferInclude, toPickupSaleProduct, toSaleProduct } from "@/feat
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
 import { productOfferDiscount } from "@/features/offers/daily-rotation";
 import { ProductPmcPrice } from "@/components/site/product-pmc";
-import { ChristmasOfferBadge } from "@/components/site/christmas-campaign";
+import { ChristmasProductBadge } from "@/components/site/christmas-campaign";
 import { canShowChristmasOffer } from "@/features/offers/christmas";
 
 export const dynamic = "force-dynamic";
@@ -260,13 +260,13 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
                 <h1 className="mt-3 break-words text-2xl font-bold leading-[1.15] tracking-tight text-ink sm:mt-4 sm:text-3xl lg:text-[2.15rem]">{displayName}</h1>
                 <p className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted"><BadgeCheck className="h-4 w-4 shrink-0 text-brand" aria-hidden="true" />Vendido e atendido por <strong className="font-bold text-ink">Wimifarma</strong></p>
                 <div className="mt-3 flex flex-wrap gap-2">
+                  <ChristmasProductBadge className="self-center" offer={christmasOffer} />
                   {product.category ? <span className="rounded-full bg-surface-subtle px-3 py-1.5 text-xs font-semibold text-muted">{product.category}</span> : null}
                   {product.isPopularPharmacy ? <span className="rounded-full bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">Farmácia Popular</span> : null}
                   {product.sku ? <span className="self-center text-xs text-muted">Cód. {product.sku}</span> : null}
                 </div>
 
                 <div className="mt-4 rounded-xl bg-brand-soft/70 p-4 sm:mt-5 sm:rounded-2xl sm:p-5">
-                  {christmasOffer ? <ChristmasOfferBadge className="mb-1 block" /> : null}
                   {pmc ? <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><ProductPmcPrice reference={pmc} showReference={pmcSavings !== null} /></div> : null}
                   {hasPromotion ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm">

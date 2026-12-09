@@ -4,6 +4,7 @@ import { productImageAlt } from "@/features/products/image-placeholder";
 
 import Image from "next/image";
 import { ProductImagePlaceholder } from "@/components/site/product-image-placeholder";
+import { ChristmasProductBadge } from "@/components/site/christmas-campaign";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -517,6 +518,7 @@ function FloatingMiauby({ viewer, active }: { viewer: MiaubyViewer; active: bool
                             )}
                           </span>
                           <span className="min-w-0 flex-1">
+                            <ChristmasProductBadge className="mb-1" />
                             <span className="line-clamp-1 block text-xs font-black text-ink">
                               {product.name}
                             </span>

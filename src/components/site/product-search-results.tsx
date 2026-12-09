@@ -10,6 +10,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 import { productDisplayName } from "@/features/products/display-name";
 import { canDisplayPmcSavings, pmcSavingsPercent } from "@/features/products/cmed-reference";
 import { ProductPmcPrice } from "./product-pmc";
+import { ChristmasProductBadge } from "./christmas-campaign";
 
 type ProductSearchResultsProps = {
   activeId: string | null;
@@ -51,6 +52,7 @@ function ResultItem({
       onFocus={() => onActiveChange(item.id)} onMouseMove={() => onActiveChange(item.id)} role="option">
       <ProductImagePlaceholder className="h-14 w-14 rounded-md border border-line bg-white p-2" />
       <span className="min-w-0">
+        <ChristmasProductBadge className="mb-1" />
         <span className="block break-words text-sm font-bold leading-5 text-ink">{item.name}</span>
         <span className="mt-1 block text-xs text-muted">{item.categoryName ?? "Catálogo"} · EAN: {item.ean}</span>
         <span className="mt-1 block text-xs font-bold text-brand">Preço e disponibilidade sob consulta</span>
@@ -61,6 +63,7 @@ function ResultItem({
     <Link aria-selected={activeId === item.id} className={cn("block rounded-md px-3 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/35", activeId === item.id ? "bg-surface-subtle" : "hover:bg-surface-subtle")}
       href={`/produto/${item.slug}`} id={`${optionIdPrefix}-${item.id}`} onClick={onChoose}
       onFocus={() => onActiveChange(item.id)} onMouseMove={() => onActiveChange(item.id)} role="option">
+      <ChristmasProductBadge className="mb-1" />
       <PrescriptionSearchDetails item={item} />
     </Link>
   );
@@ -101,6 +104,7 @@ function ResultItem({
       </span>
 
       <span className="min-w-0">
+        <ChristmasProductBadge className="mb-1" />
         <span className="flex flex-wrap items-center gap-1.5">
           <span className="line-clamp-2 font-body text-sm font-bold leading-5 text-ink">
             {productDisplayName(item.name)}

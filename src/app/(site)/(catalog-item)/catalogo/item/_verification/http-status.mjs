@@ -60,7 +60,7 @@ async function probe(mode, source) {
     await put('app/(site)/produto/[slug]/page.jsx', `import{notFound}from'next/navigation';export const dynamic='force-dynamic';export default async function Page(){await new Promise(r=>setTimeout(r,150));notFound()}`);
     const segment = mode === 'isolated' ? 'app/(site)/(catalog-item)/catalogo/item/[ean]' : 'app/(site)/catalogo/item/[ean]';
     await put(segment + '/page.jsx', (await transform(source, { loader: 'tsx', jsx: 'automatic', target: 'es2022' })).code);
-    await put(segment + '/_fixture-components.jsx', `export function ProductImagePlaceholder(){return <span data-placeholder/>}export function MessageCircle(){return null}`);
+    await put(segment + '/_fixture-components.jsx', `export function ProductImagePlaceholder(){return <span data-placeholder/>}export function MessageCircle(){return null}export function ChristmasProductBadge(){return null}`);
     await put(segment + '/_fixture-whatsapp.js', `export const buildWhatsAppUrl=(message)=> 'https://example.invalid/consultar?text='+encodeURIComponent(message);`);
     await put(segment + '/_fixture-site.js', `export const pharmacyLegalDetails={openingHours:'Todos os dias, das 7h30 às 18h30, inclusive domingos e feriados.'};`);
     await put(segment + '/_fixture-public.js', `export async function getPublicCatalogIdentityByGtin(ean){await new Promise(r=>setTimeout(r,150));return ean===${JSON.stringify(PUBLIC_EAN)}?{kind:'CONSULTATION',id:'catalog:07891234567895',gtinCanonical:'07891234567895',ean:${JSON.stringify(PUBLIC_EAN)},name:'Produto público sintético',categoryName:'Higiene',href:'/catalogo/item/${PUBLIC_EAN}'}:null}`);
@@ -99,7 +99,7 @@ async function probe(mode, source) {
 
 (async () => {
   let source = await fs.readFile(path.join(repo, sourceRoute[0]), 'utf8');
-  source = source.replace('"lucide-react"', '"./_fixture-components.jsx"').replace('"@/components/site/product-image-placeholder"', '"./_fixture-components.jsx"').replace('"@/features/catalog-identities/public-query"', '"./_fixture-public.js"').replace('"@/lib/whatsapp"', '"./_fixture-whatsapp.js"').replace('"@/lib/site"', '"./_fixture-site.js"');
+  source = source.replace('"lucide-react"', '"./_fixture-components.jsx"').replace('"@/components/site/product-image-placeholder"', '"./_fixture-components.jsx"').replace('"@/components/site/christmas-campaign"', '"./_fixture-components.jsx"').replace('"@/features/catalog-identities/public-query"', '"./_fixture-public.js"').replace('"@/lib/whatsapp"', '"./_fixture-whatsapp.js"').replace('"@/lib/site"', '"./_fixture-site.js"');
   const modes = process.argv.includes('--compare-baseline') ? ['inherited', 'isolated'] : [sourceMode];
   for (const mode of modes) report.modes.push(await probe(mode, source));
   for (const mode of report.modes) {

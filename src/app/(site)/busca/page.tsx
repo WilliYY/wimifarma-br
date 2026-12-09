@@ -6,6 +6,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, ChevronLeft, ChevronRight, Search, SearchX, TrendingUp } from "lucide-react";
 import { CatalogProductCard } from "@/components/site/catalog-product-card";
+import { ChristmasProductBadge } from "@/components/site/christmas-campaign";
 import { getSearchCatalog, getSearchSidebar, SEARCH_PAGE_SIZE } from "@/features/products/search-catalog";
 import { isProductAssociation, productSearchHref, productSearchPlan } from "@/features/products/public-search";
 import { catalogPageNumber } from "@/features/products/storefront";
@@ -92,7 +93,7 @@ export default async function SearchPage({ searchParams }: Props) {
               <Link className="group flex min-h-28 items-center gap-3 py-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" href={`/produto/${product.slug}`}>
                 <span aria-hidden="true" className="self-start pt-1 text-xs font-bold text-muted">{String(index + 1).padStart(2, "0")}</span>
                 <span className="flex h-16 w-14 shrink-0 items-center justify-center">{product.imageUrl ? <Image alt={productImageAlt(product.name, product.imageUrl)} className="h-full w-full object-contain" height={64} src={product.imageUrl} width={56} /> : <ProductImagePlaceholder catalogClassification={product.catalogClassification} category={product.category} requiresPrescription={product.requiresPrescription} isPopularPharmacy={product.isPopularPharmacy} className="h-full w-full" />}</span>
-                <span className="min-w-0"><span className="line-clamp-3 text-xs font-semibold leading-5 text-ink group-hover:text-brand">{productDisplayName(product.name)}</span><strong className="mt-2 block text-base text-brand">{formatCurrency(Number(product.promotionalPrice ?? product.price))}</strong></span>
+                <span className="min-w-0"><ChristmasProductBadge className="mb-1" /><span className="line-clamp-3 text-xs font-semibold leading-5 text-ink group-hover:text-brand">{productDisplayName(product.name)}</span><strong className="mt-2 block text-base text-brand">{formatCurrency(Number(product.promotionalPrice ?? product.price))}</strong></span>
               </Link>
             </li>)}</ol>
             <Link className="flex min-h-12 items-center justify-between gap-3 border-t border-line px-5 py-4 text-sm font-bold text-brand" href="/catalogo">Ver catálogo completo <ArrowRight className="h-4 w-4" /></Link>

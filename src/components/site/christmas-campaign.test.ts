@@ -30,27 +30,44 @@ test("Natal tem vigência em Brasília e seu selo exige desconto real e disponib
   assert.equal(canShowChristmasOffer({ ...soap, inventorySource: "DISTRIBUTOR" }), false);
 });
 
-test("faixa e selo natalinos funcionam no celular e desktop e saem da aba aberta à meia-noite", async () => {
+test("etiquetas cobrem as variantes do catálogo e saem da aba aberta à meia-noite", async () => {
   const mocks: Record<string, string> = {
     "next/link": "export default function Link(props) { return <a {...props}/>; }",
     "next/image": "export default function Image({priority, unoptimized, ...props}) { return <img {...props}/>; }",
+    "next/navigation": "export const useRouter=()=>({push:()=>{}});",
   };
   const source = await build({
     stdin: { contents: `
       import {createRoot} from "react-dom/client";
-      import {ChristmasCampaignProvider, ChristmasOfferBadge} from "./src/components/site/christmas-campaign";
+      import {ChristmasCampaignProvider} from "./src/components/site/christmas-campaign";
       import {AnnouncementBar} from "./src/components/site/announcement-bar";
+      import {CartProvider} from "./src/components/site/cart-provider";
+      import {CatalogShippingProvider} from "./src/components/site/catalog-shipping-preview";
+      import {CatalogProductCard} from "./src/components/site/catalog-product-card";
+      import {PublicProductCard} from "./src/components/site/public-product-card";
       import {isChristmasCampaignActive} from "./src/features/offers/christmas";
+      const product = {...${JSON.stringify(soap)}, slug:"sabonete", brand:null, imageUrl:null, activeIngredients:[], searchTerms:[], isPopularPharmacy:false, prescriptionType:"UNREVIEWED", inventorySource:"PHARMACY"};
+      const medicine = {...product, name:"Medicamento sintético", category:"Medicamentos", requiresPrescription:true, prescriptionType:"ORDINARY"};
+      const consultation = {kind:"CONSULTATION", id:"consultation", name:"Produto sob consulta", ean:"7891234567895", href:"/catalogo/item/7891234567895", categoryName:"Higiene"};
       createRoot(document.getElementById("root")).render(<ChristmasCampaignProvider initialActive={isChristmasCampaignActive()}>
         <AnnouncementBar />
         <main className="mx-auto max-w-7xl px-4">
-          <ChristmasOfferBadge />
+          <CartProvider><CatalogShippingProvider>
+            <div className="grid grid-cols-1 gap-4 min-[380px]:grid-cols-2 lg:grid-cols-3">
+              <div data-case="promotion"><CatalogProductCard product={{...product,id:"promotion"}} /></div>
+              <div data-case="regular"><CatalogProductCard product={{...product,id:"regular",promotionalPrice:null}} /></div>
+              <div data-case="unavailable"><CatalogProductCard product={{...product,id:"unavailable",stock:0}} /></div>
+              <div data-case="prescription"><CatalogProductCard topicSearch product={{...medicine,id:"prescription"}} /></div>
+              <div data-case="consultation"><CatalogProductCard product={consultation} /></div>
+              <div data-case="compact"><PublicProductCard variant="medicine-rail" product={{...medicine,id:"compact"}} /></div>
+            </div>
+          </CatalogShippingProvider></CartProvider>
         </main>
       </ChristmasCampaignProvider>);`, loader: "tsx", resolveDir: process.cwd() },
     bundle: true, outfile: "fixture.js", write: false, platform: "browser", format: "esm", jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
     plugins: [{ name: "christmas-fixture", setup(builder) {
-      builder.onResolve({ filter: /^next\/(image|link)$/ }, args => ({ path: args.path, namespace: "fixture" }));
+      builder.onResolve({ filter: /^next\/(image|link|navigation)$/ }, args => ({ path: args.path, namespace: "fixture" }));
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents: mocks[args.path], loader: "tsx", resolveDir: process.cwd() }));
     } }],
   });
@@ -78,11 +95,17 @@ test("faixa e selo natalinos funcionam no celular e desktop e saem da aba aberta
     await expect(announcement.getByRole("link")).toHaveAttribute("href", "/ofertas");
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(page.getByRole("img", { name: "Oferta de Natal" })).toBeVisible();
+      await expect(page.locator("[data-case=promotion]").getByRole("img", { name: "Oferta de Natal" })).toBeVisible();
+      await expect(page.getByRole("img", { name: "Oferta de Natal" })).toHaveCount(1);
+      for (const variety of ["regular", "unavailable", "prescription", "consultation", "compact"]) {
+        const label = page.locator(`[data-case=${variety}]`).getByText("Natal Wimifarma", { exact: true });
+        await expect(label).toBeVisible();
+        await expect(label).toHaveAttribute("aria-hidden", "true");
+      }
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await page.clock.runFor(2100);
-    await expect(page.getByRole("img", { name: "Oferta de Natal" })).toHaveCount(0);
+    await expect(page.locator("[data-christmas-label]")).toHaveCount(0);
     await expect(announcement).toHaveAttribute("data-theme", "delivery");
     assert.deepEqual(errors, []);
   } finally {
