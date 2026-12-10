@@ -23,7 +23,9 @@ export default async function ConsultationProductPage({ params }: Props) {
   const product = await getPublicCatalogIdentityByGtin(ean);
   if (!product) notFound();
 
-  const whatsappUrl = buildWhatsAppUrl(`Olá! Gostaria de confirmar o preço e a disponibilidade para retirada em Ivaté de ${product.name}, EAN ${product.ean}.`);
+  const whatsappUrl = buildWhatsAppUrl(product.whatsappAvailabilityNotice
+    ? `Olá! Gostaria de receber um aviso pelo WhatsApp quando houver disponibilidade de ${product.name}, EAN ${product.ean}.`
+    : `Olá! Gostaria de confirmar o preço e a disponibilidade para retirada em Ivaté de ${product.name}, EAN ${product.ean}.`);
 
   return (
     <section className="bg-surface-subtle pb-16 pt-36 sm:pt-40 lg:pt-56">
@@ -43,10 +45,12 @@ export default async function ConsultationProductPage({ params }: Props) {
             <h1 className="mt-3 break-words text-2xl font-black leading-tight text-ink sm:text-3xl">{product.name}</h1>
             <p className="mt-4 break-all text-sm text-muted">EAN: {product.ean}</p>
             <h2 className="mt-6 text-lg font-bold text-brand">Preço e disponibilidade sob consulta</h2>
-            <p className="mt-3 text-sm leading-6 text-muted">Confirme o preço e a disponibilidade com a equipe antes de buscar o item na loja em Ivaté–PR.</p>
+            <p className="mt-3 text-sm leading-6 text-muted">{product.whatsappAvailabilityNotice
+              ? "Envie a mensagem para pedir um aviso. A equipe acompanha pelo WhatsApp."
+              : "Confirme o preço e a disponibilidade com a equipe antes de buscar o item na loja em Ivaté–PR."}</p>
             {pharmacyLegalDetails.openingHours && <p className="mt-2 text-sm text-muted">{pharmacyLegalDetails.openingHours}</p>}
             <a className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-brand px-5 py-3 text-sm font-bold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2" href={whatsappUrl} rel="noopener noreferrer" target="_blank">
-              <MessageCircle aria-hidden="true" className="h-5 w-5 shrink-0" />Consultar retirada pelo WhatsApp
+              <MessageCircle aria-hidden="true" className="h-5 w-5 shrink-0" />{product.whatsappAvailabilityNotice ? "Avise-me pelo WhatsApp" : "Consultar retirada pelo WhatsApp"}
             </a>
           </div>
         </article>

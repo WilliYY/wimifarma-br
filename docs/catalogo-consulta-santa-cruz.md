@@ -16,6 +16,12 @@ O site combina itens comerciais e identidades de consulta na busca e no catálog
 
 O cartão mostra “Preço e disponibilidade sob consulta”. A ficha `/catalogo/item/[ean]` mostra nome, EAN, categoria e acesso ao WhatsApp. Identidade ausente, privada ou suprimida retorna página não encontrada. A API de busca preserva o discriminante para que consumidores não tratem uma consulta como produto comprável.
 
+## Aviso provisório pelo WhatsApp
+
+Na ficha de consulta pública de origem Santa Cruz, o contato mostra **Avise-me pelo WhatsApp**. A mensagem pede aviso quando houver disponibilidade e inclui nome e EAN. O visitante precisa enviar a mensagem; a equipe acompanha manualmente pelo WhatsApp. Não há inscrição automática nem serviço de notificações.
+
+Somente o leitor de detalhe deriva um booleano público de `sourceRecord.supplier`, reconhecendo os valores exatos `SANTA_CRUZ` e `Santa Cruz`. O registro bruto e a identificação do fornecedor não são enviados ao cliente. Listagem e busca mantêm o DTO original. As demais origens preservam a consulta de retirada; canonical, revisão regulatória, estados privados/suprimidos e bloqueios por Product continuam iguais. O aviso não cria preço, estoque, compra ou frete.
+
 ## Revisão necessária para aparecer no site
 
 A importação começa privada. Somente uma revisão explícita `NON_MEDICINE`, com `medicine: false` e `nbcal: false`, pode propor a publicação. Medicamentos, itens sujeitos à NBCAL e classificação desconhecida permanecem privados neste fluxo.

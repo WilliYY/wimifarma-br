@@ -10,6 +10,11 @@ export type PublicCatalogIdentity = {
   href: `/catalogo/item/${string}`;
 };
 
+/** Detail-only public contact mode; the source stays on the server. */
+export type PublicCatalogIdentityDetail = PublicCatalogIdentity & {
+  whatsappAvailabilityNotice: boolean;
+};
+
 export type CatalogIdentityRecord = {
   gtinCanonical: string;
   ean: string;

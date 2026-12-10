@@ -73,6 +73,8 @@ test("consultation detail offers contact with exact identity and no commercial c
   const html = renderToStaticMarkup(await detail.default({ params: Promise.resolve({ ean: item.ean }) }));
   assertConsultation(html);
   assert.ok(html.includes("https://wa.me/"));
+  assert.ok(html.includes("Consultar retirada pelo WhatsApp"));
+  assert.doesNotMatch(html, /Avise-me pelo WhatsApp|Envie a mensagem para pedir um aviso/);
   assert.ok(html.includes(encodeURIComponent(item.name)));
   const metadata = await detail.generateMetadata({ params: Promise.resolve({ ean: item.ean }) });
   assert.equal(metadata.title, item.name);
@@ -85,4 +87,20 @@ test("consultation detail returns notFound when public reader denies identity", 
   });
   await assert.rejects(async () => detail.default({ params: Promise.resolve({ ean: item.ean }) }), /NOT_FOUND_TEST/);
   await assert.rejects(async () => detail.generateMetadata({ params: Promise.resolve({ ean: item.ean }) }), /NOT_FOUND_TEST/);
+});
+
+
+test("Santa Cruz detail requests a manual WhatsApp notice without changing consultation", async () => {
+  const detail = await load("src/app/(site)/(catalog-item)/catalogo/item/[ean]/page.tsx", {
+    "@/features/catalog-identities/public-query": `export async function getPublicCatalogIdentityByGtin(){return ${JSON.stringify({ ...item, whatsappAvailabilityNotice: true })}}`,
+  });
+  const html = renderToStaticMarkup(await detail.default({ params: Promise.resolve({ ean: item.ean }) }));
+  assertConsultation(html);
+  assert.ok(html.includes("Avise-me pelo WhatsApp"));
+  assert.ok(html.includes("Envie a mensagem para pedir um aviso. A equipe acompanha pelo WhatsApp."));
+  const href = html.match(/href="(https:\/\/wa.me\/[^"]+)"/)?.[1];
+  assert.ok(href);
+  assert.equal(new URL(href.replaceAll("&amp;", "&")).searchParams.get("text"), `Olá! Gostaria de receber um aviso pelo WhatsApp quando houver disponibilidade de ${item.name}, EAN ${item.ean}.`);
+  assert.doesNotMatch(html, /Consultar retirada pelo WhatsApp|aviso automático|cadastro de alerta/i);
+  assert.equal((await detail.generateMetadata({ params: Promise.resolve({ ean: item.ean }) })).alternates?.canonical, item.href);
 });
