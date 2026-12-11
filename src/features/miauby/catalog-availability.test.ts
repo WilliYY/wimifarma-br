@@ -13,7 +13,7 @@ test("oferta histórica aceita pela política de demanda nunca é estoque imedia
   const product = {
     inventorySource: "DISTRIBUTOR" as const, stock: 0, price: "99.00", ean: "1234567890128",
     requiresPrescription: false, isPopularPharmacy: false,
-    supplierOffers: [{ id: "synthetic", supplier: "SYNTHETIC", eanNormalized: "01234567890128",
+    supplierOffers: [{ id: "synthetic", supplier: "ANB", eanNormalized: "01234567890128",
       unitCostCents: 1000, available: true, stockQuantity: 3, allocationQuantity: 3,
       reservedQuantity: 0, committedQuantity: 0,
       observedAt: new Date(now - 86_400_000), validUntil: new Date(now - 3_600_000) }],

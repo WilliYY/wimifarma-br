@@ -16,7 +16,7 @@ const bundled = build({ entryPoints: ["scripts/import-supplier-pilot.ts"], bundl
         ? "export const readFile=async()=>JSON.stringify(fixture.manifest);" : "" }));
   } }] });
 
-async function run(apply = true) {
+async function run(apply = true, alternative: "DM" | "PROFARMA" = "DM") {
   const now = Date.now();
   let product: (CommerceProduct & { id: string }) | undefined;
   const offers: SupplierCommerceOffer[] = [];
@@ -25,7 +25,7 @@ async function run(apply = true) {
     brand: "Teste", category: "Medicamentos", activeIngredients: ["Sintético"],
     description: "Descrição sintética de apresentação para testes internos sem promessa clínica ou associação com catálogo real.",
     requiresPrescription: true, prescriptionType: "ORDINARY",
-    offers: [5000, 6000].map((unitCostCents, index) => ({ supplier: index ? "DM" : "ANB", externalCode: `synthetic-${index}`,
+    offers: [5000, 6000].map((unitCostCents, index) => ({ supplier: index ? alternative : "ANB", externalCode: `synthetic-${index}`,
       unitCostCents, substitutionTaxCents: 0, retailCeilingCents: 15000, available: true, stockQuantity: 5,
       observedAt: new Date(now - 1000).toISOString(), validUntil: new Date(now + 60_000).toISOString() })) }] };
   const tx = { $queryRaw: async () => [], user: { findFirst: async () => ({ id: "synthetic-admin" }) },
@@ -55,11 +55,11 @@ test("nova inclusão persiste a base do menor custo elegível junto do preço", 
 });
 
 test("troca para oferta menor e vencimento mantêm base; markup manual recalcula e teto continua obrigatório", async () => {
-  const { product, offers, now } = await run();
+  const { product, offers, now } = await run(true, "PROFARMA");
   assert.ok(product);
   offers[0].available = false;
   offers[1].unitCostCents = 4000;
-  assert.equal(resolveSupplierOffer(product, 1, now)?.supplier, "DM");
+  assert.equal(resolveSupplierOffer(product, 1, now)?.supplier, "PROFARMA");
   assert.equal(toSaleProduct(product, now).price, "80.00");
   const afterExpiry = now + 60_001;
   assert.equal(toSaleProduct(product, afterExpiry).price, "80.00");
