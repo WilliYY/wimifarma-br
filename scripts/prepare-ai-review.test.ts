@@ -128,7 +128,7 @@ test("partial and malformed shipping keeps only independently valid evidence", (
 });
 
 test("distributor sale price uses current canonical markup and retains expired evidence", () => {
-  const offer = { id: "offer", supplier: "SYNTHETIC", eanNormalized: "7891234567895", unitCostCents: 1000, substitutionTaxCents: 0, available: true, stockQuantity: 20, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: "2026-11-21T11:00:00Z", validUntil: "2026-11-21T13:00:00Z" };
+  const offer = { id: "offer", supplier: "ANB", eanNormalized: "7891234567895", unitCostCents: 1000, substitutionTaxCents: 0, available: true, stockQuantity: 20, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: "2026-11-21T11:00:00Z", validUntil: "2026-11-21T13:00:00Z" };
   const safe = sanitizeCatalog({ capturedAt: at, products: [{ ...product(), eanNormalized: offer.eanNormalized, inventorySource: "DISTRIBUTOR", stock: 0, supplierMarkupBps: 6000, supplierOffers: [offer] }] }).products[0];
   assert.equal(safe.commerce.price, "16.00");
   assert.equal(safe.commerce.promotionalPrice, null);
