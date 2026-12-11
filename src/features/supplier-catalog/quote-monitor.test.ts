@@ -180,7 +180,7 @@ test("ruptura manual preserva reservas e outro fornecedor ainda pode atender", a
   const { tx, product } = fixture({ reservation: true });
   const offer = product.supplierOffers[0];
   Object.assign(offer, { reservedQuantity: 1, committedQuantity: 1 });
-  const alternative = { ...offer, id: "dm-offer", supplier: "DM" as const, externalCode: "synthetic-dm", reservedQuantity: 0, committedQuantity: 0 };
+  const alternative = { ...offer, id: "pf-offer", supplier: "PROFARMA" as const, substitutionTaxCents: 0, externalCode: "synthetic-pf", reservedQuantity: 0, committedQuantity: 0 };
   product.supplierOffers.push(alternative);
   const before = structuredClone(alternative);
   await recordSupplierAbsence(tx, { productId: product.id, eanNormalized: ean, observedAt: new Date().toISOString(), supplier: "ANB",
@@ -328,4 +328,20 @@ test("falta, promoção e pagamento em andamento preservam a oferta usada na ven
   assert.equal(product.supplierOffers[0].unitCostCents, 5000);
   assert.equal(observations.size, 3);
   assert.equal(resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, 1, now)?.unitPriceCents, 8000);
+});
+
+
+test("cotações DM/GAM continuam registradas sem dirigir a base comercial ou novas compras", async () => {
+  for (const supplier of ["DM", "GAM"] as const) {
+    const { tx, product, observations } = fixture();
+    Object.assign(product.supplierOffers[0], { supplier, externalCode: "synthetic-other" });
+    product.supplierPricingBasis = { ean, unitCostCents: 5000 };
+    const basisBefore = structuredClone(product.supplierPricingBasis);
+    const result = await recordSupplierQuote(tx, { ...input, supplier, externalCode: "synthetic-other", unitCostCents: 5100 }, { apply: true });
+    assert.equal(result.status, "APPLIED");
+    assert.equal(observations.size, 1);
+    assert.equal(product.supplierOffers[0].unitCostCents, 5100);
+    assert.deepEqual(product.supplierPricingBasis, basisBefore);
+    assert.equal(withCommerceAvailability(product).availableForPurchase, false);
+  }
 });

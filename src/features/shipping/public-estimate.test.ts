@@ -92,7 +92,7 @@ test("public estimate calculates complete drafts without approving shipment or e
   assert.equal(local.mode, "local");
   assert.equal(local.options.length, 0);
   assert.equal(calls.length, beforeLocal, "local delivery does not contact a carrier");
-  const supplierOffer = { id: "synthetic-offer", supplier: "SYNTHETIC", eanNormalized: "01234567890128", unitCostCents: 1000, available: true, stockQuantity: 5, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(Date.now() - 1000), validUntil: new Date(Date.now() + 60000) };
+  const supplierOffer = { id: "synthetic-offer", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, available: true, stockQuantity: 5, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(Date.now() - 1000), validUntil: new Date(Date.now() + 60000) };
   product = { ...base, inventorySource: "DISTRIBUTOR", eanNormalized: supplierOffer.eanNormalized, stock: 100, supplierOffers: [{ ...supplierOffer, available: false }] };
   const beforeUnavailable = calls.length;
   await assert.rejects(loaded.exports.estimateProductShipping({ ...input, postalCode: "87525000" }), /indisponível/);

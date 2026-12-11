@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prepareCheckoutOrder } from "@/features/orders/checkout";
 import { restockAvailability } from "@/features/restock/rules";
-import { gtinVariants, normalizeGtin, resolveSupplierOffer, toPickupSaleProduct, toSaleProduct, withCommerceAvailability } from "./commerce";
+import { gtinVariants, normalizeGtin, resolvePickupConfirmationOffer, resolveSupplierOffer, toPickupSaleProduct, toSaleProduct, withCommerceAvailability } from "./commerce";
 import { isCheapItemFloorEligibleClassification, readApprovedCheapItemFloor } from "./quote-policy";
 
 test("DTO de venda corrige somente identidade Cimegripe conferida e preserva regras comerciais e registro original", () => {
@@ -38,7 +38,7 @@ test("retirada usa Avise-me com saldo zero e reabre com saldo elegível", () => 
   const staleCart = prepareCheckoutOrder([unavailable], [{ productId: row.id, quantity: 1, expectedUnitPriceCents: 1600 }]);
   assert.equal(staleCart.ok ? null : staleCart.code, "OUT_OF_STOCK");
 
-  const alternative = { ...offer, id: "offer-b", supplier: "DM", stockQuantity: 2 };
+  const alternative = { ...offer, id: "offer-b", supplier: "PROFARMA", stockQuantity: 2, substitutionTaxCents: 0 };
   const replenished = { ...row, supplierOffers: [empty, alternative] };
   const available = toPickupSaleProduct(replenished, now);
   assert.equal(available.pickupRequiresConfirmation, false);
@@ -102,9 +102,9 @@ test("piso acima do teto torna a oferta inelegível e vencimento não revoga apr
   assert.equal(capped, null);
   const alternatives = resolveSupplierOffer({ ...cheapProduct, supplierOffers: [
     { ...cheapProduct.supplierOffers[0], retailCeilingCents: 499 },
-    { ...cheapProduct.supplierOffers[0], id: "dm-cheap", supplier: "DM", unitCostCents: 110, retailCeilingCents: 500 },
+    { ...cheapProduct.supplierOffers[0], id: "pf-cheap", supplier: "PROFARMA", substitutionTaxCents: 0, unitCostCents: 110, retailCeilingCents: 500 },
   ] }, 1, now);
-  assert.equal(alternatives?.supplier, "DM");
+  assert.equal(alternatives?.supplier, "PROFARMA");
   assert.equal(alternatives?.unitPriceCents, 500);
   assert.equal(resolveSupplierOffer({ ...cheapProduct, supplierOffers: [{ ...cheapProduct.supplierOffers[0], retailCeilingCents: 159 }] }, 1, now), null);
   const historic = { ...cheapProduct, supplierDemandAllowed: true, supplierOffers: [{ ...cheapProduct.supplierOffers[0], observedAt: new Date(now - 2000), validUntil: new Date(now - 1000) }] };
@@ -132,17 +132,17 @@ test("resolve menor custo elegível e respeita cota, saldo real e estrutura da o
   assert.equal(best?.id, "a");
 });
 
-test("GAM concorre pelo custo final do mesmo EAN sem alterar percentual, cotas ou estoque físico", () => {
+test("GAM e DM ficam fora da compra sem alterar percentual, cotas ou estoque físico", () => {
   const gam = { ...offer, id: "gam", supplier: "GAM", unitCostCents: 800, reservedQuantity: 1, committedQuantity: 1 };
   const current = { ...product, supplierMarkupBps: 2000, supplierOffers: [offer,
     { ...offer, id: "dm", supplier: "DM", unitCostCents: 900 },
     { ...offer, id: "pf", supplier: "PROFARMA", unitCostCents: 500 }, gam] };
   const before = structuredClone(current);
   const best = resolveSupplierOffer(current, 3, now);
-  assert.equal(best?.supplier, "GAM");
-  assert.equal(best?.unitPriceCents, 960);
-  assert.equal(best?.purchaseLimit, 3);
-  assert.equal(resolveSupplierOffer(current, 4, now)?.supplier, "DM");
+  assert.equal(best?.supplier, "ANB");
+  assert.equal(best?.unitPriceCents, 1200);
+  assert.equal(best?.purchaseLimit, 5);
+  assert.equal(resolveSupplierOffer(current, 4, now)?.supplier, "ANB");
   for (const patch of [{ eanNormalized: "11234567890125" }, { validUntil: new Date(now) }, { available: false }]) {
     assert.equal(resolveSupplierOffer({ ...current, supplierOffers: [offer, { ...gam, ...patch }] }, 1, now)?.supplier, "ANB");
   }
@@ -152,13 +152,13 @@ test("GAM concorre pelo custo final do mesmo EAN sem alterar percentual, cotas o
   assert.deepEqual(current, before);
 });
 
-test("DM menor custo usa o mesmo markup e preserva o produto físico e a oferta anterior", () => {
+test("DM menor custo não dirige compra e preserva o produto físico e a oferta anterior", () => {
   const dm = { ...offer, id: "dm", supplier: "DM", unitCostCents: 900 };
   const current = { ...product, supplierOffers: [offer, dm] };
   const before = structuredClone(current);
-  assert.equal(resolveSupplierOffer(current, 1, now)?.supplier, "DM");
+  assert.equal(resolveSupplierOffer(current, 1, now)?.supplier, "ANB");
   const dto = withCommerceAvailability(current, now);
-  assert.equal(dto.price, "14.40");
+  assert.equal(dto.price, "16.00");
   assert.equal(dto.stock, 17);
   assert.equal("supplierOffers" in dto, false);
   assert.deepEqual(current, before);
@@ -208,7 +208,7 @@ test("última oferta expirada mantém preço calculado, datas reais e reservas",
 
 test("saldo zero confirmado exclui só o fornecedor consultado e preserva estoque próprio", () => {
   const empty = { ...offer, stockQuantity: 0 };
-  const fallback = { ...offer, id: "dm", supplier: "DM", stockQuantity: 2, unitCostCents: 1100 };
+  const fallback = { ...offer, id: "dm", supplier: "PROFARMA", stockQuantity: 2, substitutionTaxCents: 0, unitCostCents: 1100 };
   const current = { ...product, stock: 0, supplierOffers: [empty, fallback] };
   assert.equal(withCommerceAvailability(current, now).price, "17.60");
   assert.equal(withCommerceAvailability({ ...current, supplierOffers: [empty, { ...fallback, stockQuantity: 0 }] }, now).purchaseLimit, 0);
@@ -216,7 +216,7 @@ test("saldo zero confirmado exclui só o fornecedor consultado e preserva estoqu
 });
 
 test("oferta atual elegível tem prioridade sobre expirada mais barata", () => {
-  const expired = { ...offer, id: "expired", supplier: "DM", unitCostCents: 500, validUntil: new Date(now) };
+  const expired = { ...offer, id: "expired", supplier: "ANB", unitCostCents: 500, validUntil: new Date(now) };
   assert.equal(resolveSupplierOffer({ ...product, supplierDemandAllowed: true, supplierOffers: [expired, offer] }, 1, now)?.id, offer.id);
   assert.equal(resolveSupplierOffer({ ...product, supplierDemandAllowed: true, supplierOffers: [{ ...offer, available: false }, expired] }, 1, now)?.id, expired.id);
   assert.equal(resolveSupplierOffer({ ...product, supplierDemandAllowed: true, supplierOffers: [expired] }, 1, now)?.unitPriceCents, 800);
@@ -296,4 +296,21 @@ test("notify-only blocks physical stock and current/expired supplier demand with
     }
   }
   assert.equal(withCommerceAvailability({ ...product, inventorySource: "PHARMACY", shippingProfile: {} }, now).purchaseLimit, 17);
+});
+
+
+test("novas compras ignoram DM/GAM/SantaCruz e origem desconhecida, mantendo Avise-me e estoque físico", () => {
+  for (const supplier of ["DM", "GAM", "SANTA_CRUZ", "OUTRO", "anb"]) {
+    const row = { ...product, supplierOffers: [{ ...offer, supplier, stockQuantity: 2 }] };
+    const before = structuredClone(row);
+    assert.equal(resolveSupplierOffer(row, 1, now), null);
+    const sale = toSaleProduct(row, now);
+    assert.equal(sale.availableForPurchase, false);
+    assert.equal(sale.supplierDemandAllowed, false);
+    assert.equal(sale.stock, 0);
+    assert.deepEqual(restockAvailability({ ...row, status: "ACTIVE", deletedAt: null, requiresPrescription: false, isPopularPharmacy: false }, now), { eligible: true, available: false });
+    assert.equal(resolvePickupConfirmationOffer({ ...row, supplierOffers: [{ ...row.supplierOffers[0], stockQuantity: 0 }] }, 1, now), null);
+    assert.equal(toSaleProduct({ ...row, inventorySource: "PHARMACY" }, now).stock, 17);
+    assert.deepEqual(row, before);
+  }
 });

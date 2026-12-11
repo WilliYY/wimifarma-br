@@ -1,5 +1,13 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-11 — Novas compras de distribuidor limitadas a ANB e Profarma
+
+- O resolvedor compartilhado permite somente ANB e PROFARMA em novas compras, inclusive retirada e frete. Sem candidato, a ficha mantém Avise-me.
+- Preservar estoque próprio, todas as ofertas/observações existentes, promoções, acréscimos e política de vigência/continuidade das fontes permitidas. Observações das outras fontes não dirigem nova base comercial.
+- Pagamentos de pedidos persistidos conservam apenas a exceção da oferta exata ligada à reserva ACTIVE validada, sem abrir DM/GAM para novo checkout.
+- Contrato atualizado em [67](67-catalogo-distribuidores-piloto.md). Esta alteração de código não comprova implantação em produção.
+
+
 ## 2026-12-09 — Metadados editoriais separados da identidade do produto
 
 `Product.seoTitle` e `Product.seoDescription` são opcionais e substituem somente título e resumo de metadados, Open Graph e Twitter, conservando o fallback automático. Nome, descrição visível, canonical, JSON-LD e regras comerciais permanecem independentes. O PATCH comum limpa ambos ao mudar identidade, nome ou descrição; preencher os campos exige operação editorial autorizada, sem interface nova ou backfill nesta mudança. Migration aditiva e contrato em [SEO automático](25-seo-automatico-e-lixeira.md).

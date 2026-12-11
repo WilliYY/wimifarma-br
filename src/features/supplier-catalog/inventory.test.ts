@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Prisma } from "@/generated/prisma/client";
-import { comparePaymentInventoryItems, releaseSupplierShortage, reserveSupplierInventory, settleSupplierOrder, validateSupplierPayment } from "./inventory";
+import { comparePaymentInventoryItems, releaseSupplierShortage, reserveSupplierInventory, settleSupplierOrder, validateUnreservedPickupOffer, validateSupplierPayment } from "./inventory";
 import { toSaleProduct } from "./commerce";
 
 function fixture() {
@@ -99,7 +99,7 @@ test("expiração entre reserva e pagamento mantém preço, mas oferta atual alt
   f.offer.validUntil = new Date(Date.now() - 1);
   await validateSupplierPayment(f.tx, item);
   await assert.rejects(validateSupplierPayment(f.tx, f.item));
-  f.offers.push({ ...f.offer, id: "new-current", supplier: "DM", unitCostCents: 1100, reservedQuantity: 0, validUntil: new Date(Date.now() + 60_000) });
+  f.offers.push({ ...f.offer, id: "new-current", supplier: "PROFARMA", substitutionTaxCents: 0, unitCostCents: 1100, reservedQuantity: 0, validUntil: new Date(Date.now() + 60_000) });
   await assert.rejects(validateSupplierPayment(f.tx, item), /nova condição/);
   assert.equal(f.offer.reservedQuantity, 2);
 });
@@ -156,4 +156,25 @@ test("cancelamento libera uma vez; pagamento consome e estorno não inventa repo
   await settleSupplierOrder(p.tx,"order-test","PENDING","PAID");await settleSupplierOrder(p.tx,"order-test","PENDING","PAID");
   assert.equal(p.offer.reservedQuantity,0);assert.equal(p.offer.committedQuantity,2);
   await settleSupplierOrder(p.tx,"order-test","CANCELED","REFUNDED");assert.equal(p.offer.committedQuantity,2);
+});
+
+
+test("DM/GAM bloqueiam reserva nova e retirada sem reserva, preservando pagamento da reserva ACTIVE exata", async () => {
+  for (const supplier of ["DM", "GAM"]) {
+    const f = fixture();
+    f.offer.supplier = supplier;
+    await assert.rejects(reserveSupplierInventory(f.tx, f.item), /oferta/);
+    await assert.rejects(validateUnreservedPickupOffer(f.tx, f.item, undefined, true), /oferta/);
+    assert.equal(f.records.length, 0);
+    f.offer.reservedQuantity = f.item.quantity;
+    f.records.push({ orderItemId: f.item.id, offerId: f.offer.id, quantity: f.item.quantity, unitCostCents: f.offer.unitCostCents, status: "ACTIVE" });
+    await validateSupplierPayment(f.tx, f.item);
+    f.offers.push({ ...f.offer, id: "legacy-other", unitCostCents: 500, reservedQuantity: 0 });
+    await validateSupplierPayment(f.tx, f.item);
+    f.records[0].status = "RELEASED";
+    await assert.rejects(validateSupplierPayment(f.tx, f.item), /Reserva/);
+    f.records[0].status = "ACTIVE";
+    f.records[0].offerId = "legacy-other";
+    await assert.rejects(validateSupplierPayment(f.tx, f.item), /Reserva/);
+  }
 });

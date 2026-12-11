@@ -56,7 +56,31 @@ export type CommerceProduct = {
   cmedReference?: unknown;
 };
 
-export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "eanNormalized" | "supplierOffers" | "requiresPrescription" | "prescriptionType" | "isPopularPharmacy" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierDemandAllowed" | "catalogClassification" | "shippingProfile">, quantity = 1, now = Date.now(), options?: { allowZeroStockForPickupConfirmation?: boolean }) {
+export const PURCHASE_SUPPLIERS = ["ANB", "PROFARMA"] as const;
+
+export function isPurchaseSupplier(supplier: string) {
+  return PURCHASE_SUPPLIERS.some(allowed => allowed === supplier);
+}
+
+type SupplierOfferProduct = Pick<CommerceProduct, "ean" | "eanNormalized" | "supplierOffers" | "requiresPrescription" | "prescriptionType" | "isPopularPharmacy" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierDemandAllowed" | "catalogClassification" | "shippingProfile">;
+type SupplierOfferOptions = { allowZeroStockForPickupConfirmation?: boolean };
+
+export function resolveSupplierOffer(product: SupplierOfferProduct, quantity = 1, now = Date.now(), options?: SupplierOfferOptions) {
+  return resolveOffer(product, quantity, now, options);
+}
+
+/** Technical validation for recorded observations; never authorizes a new purchase. */
+export function resolveSupplierObservationOffer(product: SupplierOfferProduct, quantity = 1, now = Date.now()) {
+  return resolveOffer(product, quantity, now, undefined, { observationOnly: true });
+}
+
+/** Call only after validating this order's ACTIVE reservation and exact offer. */
+export function resolveReservedSupplierPaymentOffer(product: SupplierOfferProduct, reservedOfferId: string, quantity = 1, now = Date.now()) {
+  return resolveOffer(product, quantity, now, undefined, { reservedOfferId });
+}
+
+function resolveOffer(product: SupplierOfferProduct, quantity: number, now: number, options?: SupplierOfferOptions,
+  context?: { observationOnly?: boolean; reservedOfferId?: string }) {
   if (isNotifyOnlyPendingLogistics(product.shippingProfile)) return null;
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_ITEM_QUANTITY || !Number.isFinite(now)) return null;
   const markup = product.supplierMarkupBps ?? 6000;
@@ -72,6 +96,8 @@ export function resolveSupplierOffer(product: Pick<CommerceProduct, "ean" | "ean
   // structurally valid offer without rewriting its dates or inventory accounting.
   // Zero stock is usable only by the pickup request that the pharmacy confirms.
   return (product.supplierOffers ?? []).flatMap(offer => {
+    if (!isPurchaseSupplier(offer.supplier) && !context?.observationOnly &&
+      (!context?.reservedOfferId || offer.id !== context.reservedOfferId)) return [];
     const observedAt = new Date(offer.observedAt).getTime();
     const validUntil = new Date(offer.validUntil).getTime();
     if (!offer.available || (offer.stockQuantity === 0 && !options?.allowZeroStockForPickupConfirmation) || !hasRequiredSupplierTax(offer, isMedicine) || normalizeGtin(offer.eanNormalized) !== ean ||
@@ -111,7 +137,7 @@ export function withCommerceAvailability<T extends CommerceProduct>(product: T, 
     ...safe, inventorySource, pmcReference, supplierDemandAllowed: false, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: imageUrl && !product.requiresPrescription ? product.imageAsset : null, ...terms,
   };
   return {
-    ...safe, inventorySource, pmcReference, supplierDemandAllowed: true, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: null, ...terms,
+    ...safe, inventorySource, pmcReference, supplierDemandAllowed: terms.availableForPurchase, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: null, ...terms,
   };
 }
 

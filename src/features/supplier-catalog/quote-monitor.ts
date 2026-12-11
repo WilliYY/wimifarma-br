@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { Prisma, SupplierCode } from "@/generated/prisma/client";
 import { PaymentError } from "@/features/payments/schema";
-import { normalizeGtin, resolveSupplierOffer } from "./commerce";
+import { isPurchaseSupplier, normalizeGtin, resolveSupplierObservationOffer, resolveSupplierOffer } from "./commerce";
 import { isUnusualSupplierIncrease, readApprovedCheapItemFloor, readSupplierPricingBasis } from "./quote-policy";
 import { SupplierCatalogOfferSchema, type SupplierCatalogOfferInput } from "./schema";
 
@@ -164,8 +164,8 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   const supplierOffers = [...product.supplierOffers.filter(row => row !== previous), candidate];
   const productWithCandidate = { ...product, shippingProfile: null, supplierDemandAllowed: true, supplierOffers };
   const next = resolveSupplierOffer(productWithCandidate, 1, now);
-  const ownTerms = resolveSupplierOffer({ ...productWithCandidate, supplierOffers: [candidate] }, 1, now);
-  const after = fields.available && next ? Math.max(before ?? 0, next.pricingBaseCents) : before;
+  const ownTerms = resolveSupplierObservationOffer({ ...productWithCandidate, supplierOffers: [candidate] }, 1, now);
+  const after = isPurchaseSupplier(fields.supplier) && fields.available && next ? Math.max(before ?? 0, next.pricingBaseCents) : before;
   const approvedFloor = readApprovedCheapItemFloor(product.supplierPricingBasis, ean);
   const newBasis = after ? { ean, unitCostCents: after,
     ...(approvedFloor !== null ? { cheapItemFloor: { version: 1, unitPriceCents: approvedFloor } } : {}) } : null;
@@ -180,7 +180,7 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
   else if (promotion) status = "PROMOTION_RECORDED";
   else if (fields.available && !ownTerms) status = "INELIGIBLE";
   else if (fields.available && unusualIncrease && !confirmedIncrease) status = "SPIKE_REVIEW";
-  else if (ownTerms && newBasis && !resolveSupplierOffer({ ...productWithCandidate, supplierPricingBasis: newBasis, supplierOffers: [candidate] }, 1, now)) status = "INELIGIBLE";
+  else if (ownTerms && newBasis && !resolveSupplierObservationOffer({ ...productWithCandidate, supplierPricingBasis: newBasis, supplierOffers: [candidate] }, 1, now)) status = "INELIGIBLE";
   else if (previous && (previous.eanNormalized !== ean || previous.externalCode !== fields.externalCode) && await tx.orderItem.findFirst({
     where: { supplierOfferId: previous.id, order: { status: { notIn: ["COMPLETED", "CANCELED"] } } }, select: { id: true },
   })) status = "OPEN_ORDER";
@@ -207,7 +207,7 @@ export async function recordSupplierQuote(tx: Prisma.TransactionClient, input: S
     update: { ...data, ...(newerAvailability ? { stockQuantity: previous?.stockQuantity } : {}),
       ...(options.replenishAllocation ? { committedQuantity: 0 } : {}), revision: { increment: 1 } },
   });
-  if (newBasis && readSupplierPricingBasis(product.supplierPricingBasis, ean) !== after) {
+  if (isPurchaseSupplier(fields.supplier) && newBasis && readSupplierPricingBasis(product.supplierPricingBasis, ean) !== after) {
     await tx.product.update({ where: { id: product.id }, data: { supplierPricingBasis: newBasis } });
   }
   await tx.supplierQuoteObservation.update({ where: { id: existing.id }, data: { ...result,

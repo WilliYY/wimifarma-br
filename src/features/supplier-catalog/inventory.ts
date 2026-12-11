@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { PaymentError } from "@/features/payments/schema";
-import { resolveSupplierOffer } from "./commerce";
+import { resolveReservedSupplierPaymentOffer, resolveSupplierOffer } from "./commerce";
 
 type Item = { id: string; productId: string | null; supplierOfferId?: string | null; supplierDemandAllowed?: boolean; quantity: number; unitPriceCents: number };
 type PricingProduct = { ean?: string | null; eanNormalized?: string | null; requiresPrescription?: boolean; supplierMarkupBps?: number; supplierPricingBasis?: unknown; catalogClassification?: unknown };
@@ -48,10 +48,10 @@ export async function validateSupplierPayment(tx: Prisma.TransactionClient, item
   const reservation = await tx.supplierInventoryReservation.findUnique({ where: { orderItemId: item.id } });
   if (!offer || offer.productId !== item.productId || !reservation || reservation.status !== "ACTIVE" || reservation.offerId !== offer.id || reservation.quantity !== item.quantity) throw new PaymentError("Reserva do distribuidor indisponível. Revise o pedido.", 409);
   // Add only this order's allocation back for validation; other orders remain counted.
-  const selected = resolveSupplierOffer({ eanNormalized: offer.eanNormalized, ...product, supplierDemandAllowed: item.supplierDemandAllowed === true, supplierOffers: [{ ...offer, reservedQuantity: offer.reservedQuantity - reservation.quantity }] }, item.quantity);
+  const selected = resolveReservedSupplierPaymentOffer({ eanNormalized: offer.eanNormalized, ...product, supplierDemandAllowed: item.supplierDemandAllowed === true, supplierOffers: [{ ...offer, reservedQuantity: offer.reservedQuantity - reservation.quantity }] }, offer.id, item.quantity);
   if (!selected || selected.unitPriceCents !== item.unitPriceCents || reservation.unitCostCents !== offer.unitCostCents) throw new PaymentError("Preço ou disponibilidade do distribuidor mudou. Revise o pedido antes de pagar.", 409);
   const offers = await tx.supplierCatalogOffer.findMany({ where: { productId: item.productId! } });
-  const best = resolveSupplierOffer({ ...(product ?? { eanNormalized: offer.eanNormalized }), supplierDemandAllowed: item.supplierDemandAllowed === true, supplierOffers: offers.map(row => row.id === offer.id ? { ...row, reservedQuantity: row.reservedQuantity - reservation.quantity } : row) }, item.quantity);
+  const best = resolveReservedSupplierPaymentOffer({ ...(product ?? { eanNormalized: offer.eanNormalized }), supplierDemandAllowed: item.supplierDemandAllowed === true, supplierOffers: offers.map(row => row.id === offer.id ? { ...row, reservedQuantity: row.reservedQuantity - reservation.quantity } : row) }, offer.id, item.quantity);
   if (!best || best.unitPriceCents !== item.unitPriceCents) throw new PaymentError("Há uma nova condição para este produto. Cancele o pedido e atualize o carrinho antes de pagar.", 409);
 }
 
