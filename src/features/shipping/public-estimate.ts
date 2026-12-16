@@ -1,4 +1,5 @@
 import { getPrisma } from "@/lib/prisma";
+import { isPickupOnly } from "@/features/products/pickup-only";
 import { toSaleProduct } from "@/features/supplier-catalog/commerce";
 import { getSupplierPreparationEstimate } from "@/features/supplier-catalog/preparation";
 import { requiresPrescriptionReview } from "@/features/products/purchase-policy";
@@ -25,6 +26,7 @@ export async function estimateProductShipping(input: PublicShippingEstimateReque
   const request = publicShippingEstimateRequestSchema.parse(input);
   const product = await getPrisma().product.findUnique({ where: { id: request.productId, status: "ACTIVE", deletedAt: null }, select: { ...shippingProductSelect, deletedAt: true } });
   if (!product || product.status !== "ACTIVE" || product.deletedAt) throw new ShippingError("Produto indisponível para consulta de frete.", 404);
+  if (isPickupOnly(product.shippingProfile)) throw new ShippingError("Produto disponível exclusivamente para retirada na farmácia.", 422);
   const sale = toSaleProduct(product);
   if (!sale.availableForPurchase || sale.stock < request.quantity) throw new ShippingError("Produto indisponível no momento. Avise-me quando chegar.", 409);
   if (requiresPharmacyShippingSupport(product)) throw new ShippingError("O envio deste produto precisa de atendimento da farmácia.");

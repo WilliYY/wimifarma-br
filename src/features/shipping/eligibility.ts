@@ -1,5 +1,6 @@
 import { requiresPrescriptionReview, requiresPurchaseAssistance, type PrescriptionType } from "@/features/products/purchase-policy";
 import { shippingProfileSchema } from "./schema";
+import { isPickupOnly } from "@/features/products/pickup-only";
 import { assessCarrierCargo, type ShippingCargo } from "./cargo-policy";
 
 export function requiresPharmacyShippingSupport(product: {
@@ -35,6 +36,7 @@ export function permittedShippingServices(configured: number[], products: {
   name?: string; catalogClassification?: unknown;
   shippingProfile?: unknown;
 }[]): number[] {
+  if (products.some(product => isPickupOnly(product.shippingProfile))) return [];
   const assessments = products.map(product => {
     const profile = shippingProfileSchema.safeParse(product.shippingProfile);
     const cargos: ShippingCargo[] = profile.success ? [...(profile.data.cargoKinds ?? [])] : [];

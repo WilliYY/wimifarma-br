@@ -226,6 +226,7 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
     stock: pickup.stock,
     unitPriceCents: Math.round(currentPrice * 100),
     pickupRequiresConfirmation: pickup.pickupRequiresConfirmation,
+    pickupOnly: pickup.pickupOnly,
   };
 
   return (

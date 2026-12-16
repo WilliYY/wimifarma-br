@@ -21,6 +21,7 @@ export type ProductSearchSource = {
 };
 
 export type PublicProductSearchItem = {
+  pickupOnly?: boolean;
   pmcReference?: PublicPmcReference | null;
   supplierDemandAllowed?: boolean;
   cashbackEnabled?: boolean;

@@ -14,6 +14,7 @@ function serializeProduct(product: SearchCatalogProduct): PublicCatalogSearchIte
   };
   return {
     supplierDemandAllowed: product.supplierDemandAllowed,
+    pickupOnly: product.pickupOnly,
     cashbackEnabled: product.cashbackEnabled, cashbackRateBps: product.cashbackRateBps,
     activeIngredients: product.activeIngredients, brand: product.brand, category: product.category,
     catalogClassification: product.catalogClassification,

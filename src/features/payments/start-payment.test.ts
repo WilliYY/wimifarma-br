@@ -202,6 +202,14 @@ test("Mercado Pago blocks a notify-only hold discovered under product lock befor
   assert.equal(f.payment.status, "NEW");
 });
 
+test("Mercado Pago rejeita pagamento de entrega quando o produto exige retirada exclusiva", async () => {
+  const f = await harness({ shippingProfile: { pickupOnly: true } });
+  Object.assign(f.order, { fulfillmentMethod: "DELIVERY" });
+  await assert.rejects(f.run, /exclusivamente para retirada/);
+  assert.equal(f.calls.reserved, 0);
+  assert.equal(f.calls.submitted.length, 0);
+});
+
 
 test("notify-only added after Mercado Pago creation does not repeat the charge or reservation", async () => {
   const f = await harness(); await f.run();

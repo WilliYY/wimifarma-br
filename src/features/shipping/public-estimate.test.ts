@@ -39,6 +39,12 @@ test("public estimate calculates complete drafts without approving shipment or e
   }
   vm.runInNewContext(compiled.outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), process: { env }, Buffer, Date: PreparationDate, fixture, console, URL, URLSearchParams, AbortSignal, fetch: fetchCorreios });
   const input = { productId: base.id, quantity: 2, postalCode: "01001000" };
+  for (const postalCode of ["87525000", "01001000"]) {
+    product = { ...base, shippingProfile: { ...profile, pickupOnly: true } };
+    await assert.rejects(() => loaded.exports.estimateProductShipping({ ...input, postalCode }), /exclusivamente para retirada/);
+  }
+  assert.equal(calls.length, 0, "pickup-only blocks before local delivery fallback or carrier calls");
+  product = { ...base };
   const estimate = await loaded.exports.estimateProductShipping(input);
   assert.equal(estimate.mode, "estimate");
   assert.equal(estimate.options[0].benefit, undefined, "unreviewed estimates never promise subsidies");
@@ -81,7 +87,7 @@ test("public estimate calculates complete drafts without approving shipment or e
   for (const patch of [{ stock: 0 }, { stock: 1 }, { deletedAt: new Date() }, { status: "DRAFT" }, { status: "ARCHIVED" }, { inventorySource: "DISTRIBUTOR", stock: 100, supplierOffers: [] }, { shippingProfile: { ...profile, notifyOnlyPendingLogistics: true } }]) {
     product = { ...base, ...patch };
     for (const postalCode of ["01001000", "87525000"]) {
-      const before = calls.length;
+      const before: number = calls.length;
       await assert.rejects(loaded.exports.estimateProductShipping({ ...input, postalCode }), /indisponível/);
       assert.equal(calls.length, before, "unavailable inventory never reaches the provider, including local CEP");
     }
@@ -164,13 +170,13 @@ test("public estimate calculates complete drafts without approving shipment or e
   await loaded.exports.estimateProductShipping(input);
   assert.equal(calls.at(-1)?.services, "1,2");
   for (const patch of [{ shippingProfile: null }, { shippingProfile: { ...profile, weightGrams: null } }, { shippingProfile: { ...profile, widthCm: 0 } }, { shippingProfile: { ...profile, cargoKinds: ["aerosol", "medication"] } }, { isPopularPharmacy: true }, { requiresPrescription: true, prescriptionType: "UNREVIEWED" }, { requiresPrescription: true, prescriptionType: "CONTROLLED" }, { requiresPrescription: true, prescriptionType: "ANTIMICROBIAL" }, { status: "DRAFT" }]) {
-    product = { ...base, ...patch }; const before = calls.length;
+    product = { ...base, ...patch }; const before: number = calls.length;
     await assert.rejects(loaded.exports.estimateProductShipping(input));
     assert.equal(calls.length, before, "invalid data or restricted cargo never reaches provider");
   }
   for (const patch of [{ isPopularPharmacy: true }, { requiresPrescription: true, prescriptionType: "CONTROLLED" }, { requiresPrescription: true, prescriptionType: "UNREVIEWED" }, { requiresPrescription: true, prescriptionType: "ANTIMICROBIAL" }]) {
     product = { ...base, ...patch };
-    const before = calls.length;
+    const before: number = calls.length;
     await assert.rejects(loaded.exports.estimateProductShipping({ ...input, postalCode: "87525000" }), /atendimento/);
     assert.equal(calls.length, before, "local CEP never bypasses legal restrictions");
   }

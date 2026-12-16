@@ -89,6 +89,7 @@ import { cn, formatCurrency } from "@/lib/utils";
 type ProductStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
 
 type ProductListItem = {
+  pickupOnlyPublicationEligible?: boolean;
   catalogClassification?: unknown;
   supplierMarkupBps?: number;
   supplierPricing?: { supplier: string; unitCostCents?: number; pricingBaseCents?: number; unitPriceCents: number; purchaseLimit: number; demandAllowed?: boolean; validUntil: string } | null;
@@ -162,6 +163,7 @@ function productPayload(
   const cashbackEnabled = formData.get("cashbackEnabled") === "on";
 
   return {
+    ...(editing && formData.get("publishPickupOnly") === "on" && fieldValue(formData, "status") === "ACTIVE" ? { publishPickupOnly: true } : {}),
     ...(formData.has("catalogClassification") ? { catalogClassification: JSON.parse(fieldValue(formData, "catalogClassification")) as unknown } : {}),
     ...(formData.has("supplierMarkupPercent") ? { supplierMarkupBps: Math.round(Number(fieldValue(formData, "supplierMarkupPercent")) * 100) } : {}),
     ...(formData.has("inventorySource") ? { inventorySource: fieldValue(formData, "inventorySource") } : {}),
@@ -248,12 +250,16 @@ function ProductFormFields({
   const lastResearchKey = useRef(product ? productIdentityKey({ name: product.name, brand: product.brand ?? "", ean: product.ean ?? "" }) : "");
   const [automatic, setAutomatic] = useState(true);
   const [inventorySource, setInventorySource] = useState(product?.inventorySource ?? "PHARMACY");
+  const [publicationStatus, setPublicationStatus] = useState<ProductStatus>(product?.status ?? "DRAFT");
+  const [publishPickupOnly, setPublishPickupOnly] = useState(false);
   const currentSupplierPriceCents = currentSupplierPricing?.unitPriceCents;
   const [newClassification, setNewClassification] = useState<CatalogClassification>({ ...emptyClassification });
   const privateSupplierPhoto = inventorySource === "DISTRIBUTOR" && Boolean(product?.requiresPrescription);
   const [seo, setSeo] = useState({ name: product?.name ?? "", brand: product?.brand ?? "", description: product?.description ?? "" });
   const [photoIdentity, setPhotoIdentity] = useState({ name: product?.name ?? "", brand: product?.brand ?? "", ean: product?.ean ?? "" });
   const [categoryHint, setCategoryHint] = useState(product?.category ?? "");
+  const canPublishPickupOnly = canManageShipping && product?.status === "DRAFT" && product.pickupOnlyPublicationEligible === true &&
+    inventorySource === "DISTRIBUTOR" && productIdentityKey(photoIdentity) === productIdentityKey({ name: product.name, brand: product.brand ?? "", ean: product.ean ?? "" });
   const [isSuggesting, setIsSuggesting] = useState(false);
   const [suggestion, setSuggestion] = useState<
     (ProductSuggestion & { sources: ProductSuggestionSource[] }) | null
@@ -578,7 +584,7 @@ function ProductFormFields({
               </label>
               <label className="grid min-w-0 gap-2 text-sm font-semibold text-ink">
                 Status
-                <select className="h-11 rounded-md border border-line bg-white px-3 text-sm text-ink shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15" defaultValue={product?.status ?? "DRAFT"} name="status">
+                <select className="h-11 rounded-md border border-line bg-white px-3 text-sm text-ink shadow-sm focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/15" value={publicationStatus} onChange={event => { setPublicationStatus(event.target.value as ProductStatus); setPublishPickupOnly(false); }} name="status">
                   <option value="DRAFT">Rascunho</option>
                   <option value="ACTIVE">Publicado</option>
                   <option value="ARCHIVED">Arquivado</option>
@@ -586,6 +592,10 @@ function ProductFormFields({
                 {!product && <span className="text-xs font-normal leading-5 text-muted">Salve como rascunho. Depois, ADMIN deve conferir peso, medidas e transporte em Fretes e entregas; volte a este cadastro para publicar.</span>}
               </label>
             </div>
+            {canPublishPickupOnly && <label className="grid gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-ink">
+              <span className="flex items-start gap-3 font-bold"><input checked={publishPickupOnly && publicationStatus === "ACTIVE"} disabled={publicationStatus !== "ACTIVE"} onChange={event => setPublishPickupOnly(event.target.checked)} name="publishPickupOnly" type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-brand" />Publicar somente para retirada na farmácia (ANB)</span>
+              <span className="text-xs leading-5">Selecione Publicado e marque esta opção para ativar com oferta ANB vigente. Bloqueia entrega local e transportadoras. Não declara peso real nem aprova frete. Fotos, receita, preço e demais revisões continuam obrigatórios.</span>
+            </label>}
             <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-brand/20 bg-brand-soft/40 px-3 py-3 text-sm font-bold text-ink"><input className="h-4 w-4 shrink-0 accent-brand" defaultChecked={isShowcasePosition(product?.featuredPosition ?? null)} name="featured" type="checkbox" /><Star className="h-4 w-4 text-brand" />Incluir na seleção manual (não altera a página inicial)</label>
 
             {canManageCashback && !product && <fieldset className="grid gap-3 rounded-lg border border-line p-3">

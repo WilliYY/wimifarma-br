@@ -1,4 +1,5 @@
 import { isNotifyOnlyPendingLogistics } from "@/features/products/notify-only";
+import { isPickupOnly } from "@/features/products/pickup-only";
 import { publicProductImageUrl, publicProductImageUrls } from "@/features/product-images/private-supplier-policy";
 import { priceWithMarkup } from "@/features/supplier-planning/planning";
 import { prescriptionTypes, requiresPurchaseAssistance } from "@/features/products/purchase-policy";
@@ -82,6 +83,11 @@ export function resolveReservedSupplierPaymentOffer(product: SupplierOfferProduc
 function resolveOffer(product: SupplierOfferProduct, quantity: number, now: number, options?: SupplierOfferOptions,
   context?: { observationOnly?: boolean; reservedOfferId?: string }) {
   if (isNotifyOnlyPendingLogistics(product.shippingProfile)) return null;
+  const pickupOnly = isPickupOnly(product.shippingProfile);
+  if (pickupOnly) {
+    product = { ...product, supplierDemandAllowed: false };
+    options = undefined;
+  }
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_ORDER_ITEM_QUANTITY || !Number.isFinite(now)) return null;
   const markup = product.supplierMarkupBps ?? 6000;
   if (!Number.isSafeInteger(markup) || markup < 0 || markup > 10000) return null;
@@ -96,6 +102,7 @@ function resolveOffer(product: SupplierOfferProduct, quantity: number, now: numb
   // structurally valid offer without rewriting its dates or inventory accounting.
   // Zero stock is usable only by the pickup request that the pharmacy confirms.
   return (product.supplierOffers ?? []).flatMap(offer => {
+    if (pickupOnly && (offer.supplier !== "ANB" || offer.stockQuantity === null || offer.stockQuantity < 1)) return [];
     if (!isPurchaseSupplier(offer.supplier) && !context?.observationOnly &&
       (!context?.reservedOfferId || offer.id !== context.reservedOfferId)) return [];
     const observedAt = new Date(offer.observedAt).getTime();
@@ -123,6 +130,7 @@ function resolveOffer(product: SupplierOfferProduct, quantity: number, now: numb
 
 export function withCommerceAvailability<T extends CommerceProduct>(product: T, now = Date.now()): Omit<T, "shippingProfile" | "supplierMarkupBps" | "supplierPricingBasis" | "supplierOffers" | "price" | "promotionalPrice" | "inventorySource" | "imageUrl" | "imageUrls" | "imageAsset" | "imageAssetId" | "cmedReference"> & {
   inventorySource: "PHARMACY" | "DISTRIBUTOR"; supplierDemandAllowed?: boolean; price: string; promotionalPrice: string | null;
+  pickupOnly?: boolean;
   purchaseLimit: number; availableForPurchase: boolean; imageUrl: string | null; imageUrls: string[]; imageAsset?: unknown;
   pmcReference: PublicPmcReference | null;
 } {
@@ -134,10 +142,10 @@ export function withCommerceAvailability<T extends CommerceProduct>(product: T, 
     ? resolveCmedReference(product.cmedReference, product.eanNormalized ?? product.ean, now) : null;
   const terms = resolveCommerceTerms(product, now);
   if (inventorySource === "PHARMACY") return {
-    ...safe, inventorySource, pmcReference, supplierDemandAllowed: false, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: imageUrl && !product.requiresPrescription ? product.imageAsset : null, ...terms,
+    ...safe, ...(isPickupOnly(product.shippingProfile) ? { pickupOnly: true } : {}), inventorySource, pmcReference, supplierDemandAllowed: false, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: imageUrl && !product.requiresPrescription ? product.imageAsset : null, ...terms,
   };
   return {
-    ...safe, inventorySource, pmcReference, supplierDemandAllowed: terms.availableForPurchase, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: null, ...terms,
+    ...safe, ...(isPickupOnly(product.shippingProfile) ? { pickupOnly: true } : {}), inventorySource, pmcReference, supplierDemandAllowed: !isPickupOnly(product.shippingProfile) && terms.availableForPurchase, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: null, ...terms,
   };
 }
 

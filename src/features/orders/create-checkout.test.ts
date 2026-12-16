@@ -18,7 +18,7 @@ const bundle = build({ entryPoints: ["src/features/orders/create-checkout.ts"], 
   }));
 } }] });
 
-async function createFixture(prescriptionType: "ORDINARY" | "CONTROLLED" | "UNREVIEWED", requiresPrescription = true, shippingProfile?: unknown, identity: Record<string, unknown> = {}) {
+async function createFixture(prescriptionType: "ORDINARY" | "CONTROLLED" | "UNREVIEWED", requiresPrescription = true, shippingProfile?: unknown, identity: Record<string, unknown> = {}, additionalProducts: Record<string, unknown>[] = []) {
   let locked = false;
   let selected: Record<string, unknown> | undefined;
   let saved: Record<string, unknown> | undefined;
@@ -26,17 +26,47 @@ async function createFixture(prescriptionType: "ORDINARY" | "CONTROLLED" | "UNRE
     shippingProfile, status: "ACTIVE", stock: 5, requiresPrescription, prescriptionType, isPopularPharmacy: false, cashbackEnabled: false, cashbackRateBps: 0, ...identity };
   const tx = {
     $queryRaw: async () => { locked = true; return []; },
-    product: { findMany: async ({ select }: { select: Record<string, unknown> }) => { selected = select; return [Object.fromEntries(Object.entries({ ...product, shippingProfile: locked ? shippingProfile : undefined }).filter(([key]) => select[key] === true))]; } },
+    product: { findMany: async ({ select }: { select: Record<string, unknown> }) => { selected = select; return [product, ...additionalProducts].map(item => Object.fromEntries(Object.entries({ ...item, shippingProfile: locked ? item.shippingProfile : undefined }).filter(([key]) => select[key] === true))); } },
     order: { create: async ({ data }: { data: Record<string, unknown> }) => { saved = { ...data, id: "order-test" }; return saved; }, findUniqueOrThrow: async () => saved },
+    orderItem: { findMany: async () => [] },
   };
   const loaded = { exports: {} as { createCheckout: (tx: unknown, input: unknown) => Promise<unknown> } };
   vm.runInNewContext((await bundle).outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), crypto: webcrypto, console, process: { env: {} } });
-  return { selected: () => selected, saved: () => saved, run: () => loaded.exports.createCheckout(tx, {
+  return { selected: () => selected, saved: () => saved, run: (changes: Record<string, unknown> = {}) => loaded.exports.createCheckout(tx, {
     customer: { name: "Cliente sintético", email: "synthetic@example.com", phone: "44999999999" }, fulfillmentMethod: "PICKUP", paymentMethod: "CASH",
     cashbackRedeemCents: 0, privacyConsent: true, items: [{ productId: "product-test", quantity: 1, expectedUnitPriceCents: 1000 }],
     requiresPrescriptionReview: false, prescriptionReviewedAt: new Date(), prescriptionReviewedById: "forged",
+    ...changes,
   }) };
 }
+
+test("checkout relê retirada exclusiva sob lock e rejeita DELIVERY manual, misto e com cotação antiga", async () => {
+  for (const mixed of [false, true]) for (const shippingToken of [undefined, "previously-valid-shipping-quote"]) {
+    const restricted = { id: "pickup-only-product", name: "Item sintético de retirada", slug: "item-retirada", status: "ACTIVE",
+      price: "10.00", stock: 5, requiresPrescription: false, isPopularPharmacy: false, prescriptionType: "UNREVIEWED", shippingProfile: { pickupOnly: true } };
+    const f = await createFixture("UNREVIEWED", false, mixed ? undefined : restricted.shippingProfile, {}, mixed ? [restricted] : []);
+    await assert.rejects(() => f.run({ fulfillmentMethod: "DELIVERY", shippingToken,
+      address: { postalCode: shippingToken ? "01001000" : "87525000" },
+      items: [{ productId: "product-test", quantity: 1, expectedUnitPriceCents: 1000 },
+        ...(mixed ? [{ productId: restricted.id, quantity: 1, expectedUnitPriceCents: 1000 }] : [])] }), /exclusivamente para retirada/);
+    assert.equal(f.saved(), undefined);
+    assert.equal(f.selected()?.shippingProfile, true);
+  }
+  const pickup = await createFixture("UNREVIEWED", false, { pickupOnly: true });
+  await pickup.run();
+  assert.equal(pickup.saved()?.fulfillmentMethod, "PICKUP");
+});
+
+test("checkout de distribuidor em retirada exclusiva persiste demanda desativada", async () => {
+  const now = Date.now();
+  const f = await createFixture("UNREVIEWED", false, { pickupOnly: true }, { inventorySource: "DISTRIBUTOR", ean: "7896181915638", supplierMarkupBps: 6000,
+    supplierOffers: [{ id: "synthetic-offer", supplier: "ANB", eanNormalized: "07896181915638", unitCostCents: 1000,
+      available: true, stockQuantity: 10, allocationQuantity: 10, reservedQuantity: 0, committedQuantity: 0,
+      observedAt: new Date(now - 60_000), validUntil: new Date(now + 60_000) }] });
+  await f.run({ items: [{ productId: "product-test", quantity: 1, expectedUnitPriceCents: 1600 }] });
+  const items = f.saved()?.items as { create: { supplierDemandAllowed: boolean }[] };
+  assert.equal(items.create[0].supplierDemandAllowed, false);
+});
 
 test("criação persiste snapshot calculado no servidor e não aceita conferência do cliente", async () => {
   const fixture = await createFixture("ORDINARY");

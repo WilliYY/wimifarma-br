@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-16 — Opt-in ADMIN de publicação ANB para retirada exclusiva
+
+Um rascunho DISTRIBUTOR com identidade preservada pode ser publicado por ADMIN com `publishPickupOnly:true`, oferta ANB vigente, saldo literal positivo e cota livre, mantendo foto, receita, classificação, preço e aprovação existentes. O marcador persistido em `shippingProfile` bloqueia entrega local e nacional, inclusive em carrinho misto e pagamento. Não presume peso real, não usa fallback de demanda e não altera produtos anteriores. Somente o fluxo ADMIN de fretes, com `releasePickupOnly:true`, medidas reais e serviços aprovados, pode liberar transporte. Contrato em [publicação ANB para retirada exclusiva](publicacao-anb-retirada-exclusiva.md).
+
 ## 2026-12-11 — Novas compras de distribuidor limitadas a ANB e Profarma
 
 - O resolvedor compartilhado permite somente ANB e PROFARMA em novas compras, inclusive retirada e frete. Sem candidato, a ficha mantém Avise-me.

@@ -13,6 +13,13 @@ test("revisão conserva estimativa, medidas, proveniência e objeto original", (
   assert.deepEqual(result, { ...row.shippingProfile, enabled: true, transportReviewed: true, cargoKinds: ["general"], approvedServiceIds: [1, 3] });
 });
 
+test("revisão estimada não libera retirada exclusiva nem remove o marcador", () => {
+  const row = product();
+  Object.assign(row.shippingProfile, { pickupOnly: true });
+  assert.throws(() => reviewEstimatedShipping(row, entry(row), [1, 3]), /Retirada exclusiva/);
+  assert.equal((row.shippingProfile as Record<string, unknown>).pickupOnly, true);
+});
+
 test("desodorante para pés em pó sem perfume conserva estimativa e não exige carga perfume", () => {
   const row = { ...product({ kind: "PERFUMERY" }), id: "cmvoizyv700000rqrkh1d38dh", name: "Desodorante para pés Tenys Pé Baruel Sem Perfume em pó 100g" }, before = structuredClone(row);
   const result = reviewEstimatedShipping(row, entry(row), [1, 3]);

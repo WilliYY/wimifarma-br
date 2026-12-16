@@ -320,6 +320,15 @@ test("Asaas blocks notify-only discovered under product lock without stock reser
   assert.equal(f.payment.status, "NEW");
 });
 
+test("Asaas rejeita pagamento de entrega quando o produto exige retirada exclusiva", async () => {
+  const f = await harness();
+  f.product.shippingProfile = { pickupOnly: true };
+  f.order.fulfillmentMethod = "DELIVERY";
+  await assert.rejects(() => f.startAsaasCommercePayment(f.order.id, f.input), /exclusivamente para retirada/);
+  assert.equal(f.product.stock, 2);
+  assert.equal(f.calls.posts, 0);
+});
+
 
 test("notify-only added after charge creation preserves canonical paid and refund reconciliation", async () => {
   const f = await harness(); await f.startAsaasCommercePayment(f.order.id, f.input);

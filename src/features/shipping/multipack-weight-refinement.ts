@@ -65,7 +65,7 @@ export function refineMultipackWeight(product: {
     Number(offers[0]?.[2]) <= 0 || Number(offers[0]?.[2]) > entry.packageQuantity) fail("apresentação ou elegibilidade inválida");
   const raw = profileSchema.parse(product.shippingProfile);
   if (!shippingDraftSchema.safeParse(raw).success || raw.enabled !== false || raw.transportReviewed !== false || raw.measurementBasis !== "estimated" || raw.reference !== null ||
-    "notifyOnlyPendingLogistics" in raw || typeof raw.weightGrams !== "number" ||
+    "notifyOnlyPendingLogistics" in raw || "pickupOnly" in raw || typeof raw.weightGrams !== "number" ||
     ("approvedServiceIds" in raw && (!Array.isArray(raw.approvedServiceIds) || raw.approvedServiceIds.length !== 0)) ||
     ("cargoKinds" in raw && (!Array.isArray(raw.cargoKinds) || raw.cargoKinds.some(cargo => cargo !== "general")))) fail("perfil protegido ou inválido");
   const totalNetGrams = entry.packageQuantity * entry.unitNetGrams;

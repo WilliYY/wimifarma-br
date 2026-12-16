@@ -47,6 +47,11 @@ test("direct Correios works without ME services and revokes stale signed conditi
   const saved = await service.exports.validateOrderShipping(tx, input);
   assert.equal(saved.postingLocation.pointName, "AC Ivaté");
   assert.equal(saved.benefit.customerPriceCents, 2074);
+  Object.assign(product.shippingProfile, { pickupOnly: true });
+  await assert.rejects(service.exports.quoteCart("01001000", items), /exclusivamente para retirada/);
+  await assert.rejects(service.exports.validateOrderShipping(tx, input), /exclusivamente para retirada/, "previously signed quote cannot release pickup-only");
+  await assert.rejects(estimate.exports.estimateProductShipping({ postalCode: "87525000", productId: product.id, quantity: 1 }), /exclusivamente para retirada/);
+  delete (product.shippingProfile as Record<string, unknown>).pickupOnly;
   env.CORREIOS_CHECKOUT_ENABLED = "false";
   await assert.rejects(service.exports.validateOrderShipping(tx, input), /não aceita/);
   env.CORREIOS_CHECKOUT_ENABLED = "true";

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isPickupOnly } from "../products/pickup-only";
 import { z } from "zod";
 import { classificationIsConsistent, readClassification } from "../products/catalog-operations";
 import { assessCarrierCargo, isKnownShippingService, shippingCargoKindsSchema } from "./cargo-policy";
@@ -95,6 +96,7 @@ export function createEstimatedDraftOnly(product: EstimatedReviewProduct, input:
 }
 
 function verifyEstimatedSnapshot(product: EstimatedReviewProduct, expected: EstimatedReviewEntry) {
+  if (isPickupOnly(product.shippingProfile)) throw new Error("Retirada exclusiva exige liberação explícita com medidas reais no ADMIN de fretes.");
   const gtin = normalizeLogisticsGtin(expected.expectedEan);
   if (!gtin || product.id !== expected.productId || product.ean !== expected.expectedEan || product.name !== expected.expectedName ||
     normalizeLogisticsGtin(product.eanNormalized ?? product.ean) !== gtin || product.updatedAt.toISOString() !== expected.expectedUpdatedAt ||

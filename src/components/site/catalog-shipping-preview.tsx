@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useId, useRef, useState, type ReactNode } from "react";
-import { Truck } from "lucide-react";
+import { Store, Truck } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { CartProduct } from "./cart-provider";
 import { DeliveryEstimator } from "./delivery-estimator";
@@ -55,6 +55,7 @@ export function CatalogShippingButton({ product }: { product: CartProduct }) {
   const openPreview = useContext(CatalogShippingContext);
   const conditionsId = useId();
   if (!openPreview) throw new Error("CatalogShippingButton requires CatalogShippingProvider");
+  if (product.pickupOnly) return <span className="inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-bold text-brand"><Store aria-hidden="true" className="h-4 w-4 shrink-0" />Somente retirada</span>;
 
   return (
     <><button

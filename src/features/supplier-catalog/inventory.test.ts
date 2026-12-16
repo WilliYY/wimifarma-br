@@ -3,10 +3,11 @@ import test from "node:test";
 import type { Prisma } from "@/generated/prisma/client";
 import { comparePaymentInventoryItems, releaseSupplierShortage, reserveSupplierInventory, settleSupplierOrder, validateUnreservedPickupOffer, validateSupplierPayment } from "./inventory";
 import { toSaleProduct } from "./commerce";
+import { pickupOnlyProfile } from "../products/pickup-only";
 
 function fixture() {
   const now = Date.now();
-  const offer = { id: "offer-test", productId: "p-test", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, substitutionTaxCents: null as number | null, available: true, stockQuantity: null, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(now-1000), validUntil: new Date(now+60000) };
+  const offer = { id: "offer-test", productId: "p-test", supplier: "ANB", eanNormalized: "01234567890128", unitCostCents: 1000, substitutionTaxCents: null as number | null, available: true, stockQuantity: null as number | null, allocationQuantity: 5, reservedQuantity: 0, committedQuantity: 0, observedAt: new Date(now-1000), validUntil: new Date(now+60000) };
   const records: { orderItemId: string; offerId: string; quantity: number; releasedQuantity?: number; unitCostCents: number; status: string }[] = [];
   const offers = [offer];
   const item = { id: "item-test", orderId: "order-test", productId: offer.productId, supplierOfferId: offer.id, inventorySource: "DISTRIBUTOR", quantity: 2, unitPriceCents: 1600 };
@@ -27,6 +28,28 @@ function fixture() {
   } as unknown as Prisma.TransactionClient;
   return { tx, offer, offers, records, item };
 }
+
+test("pagamento de retirada exclusiva revalida oferta vigente, saldo, cota e sua reserva sem demanda", async () => {
+  for (const scenario of ["valid", "expired", "zero", "unknown", "allocation", "reservation", "released", "demand", "other-supplier"]) {
+    const f = fixture();
+    f.offer.stockQuantity = 5;
+    const product = { eanNormalized: f.offer.eanNormalized, shippingProfile: pickupOnlyProfile() };
+    const item = { ...f.item, supplierDemandAllowed: false };
+    await reserveSupplierInventory(f.tx, item, product);
+    assert.equal(f.offer.reservedQuantity, 2);
+    if (scenario === "expired") f.offer.validUntil = new Date(Date.now() - 1);
+    if (scenario === "zero") f.offer.stockQuantity = 0;
+    if (scenario === "unknown") f.offer.stockQuantity = null;
+    if (scenario === "allocation") f.offer.allocationQuantity = 1;
+    if (scenario === "reservation") f.offer.reservedQuantity = 0;
+    if (scenario === "released") f.records[0].releasedQuantity = 1;
+    if (scenario === "demand") item.supplierDemandAllowed = true;
+    if (scenario === "other-supplier") f.offer.supplier = "PROFARMA";
+    if (scenario === "valid") await validateSupplierPayment(f.tx, item, product);
+    else await assert.rejects(validateSupplierPayment(f.tx, item, product), /retirada exclusiva|Preço|condição/);
+    assert.equal(f.records[0].status, "ACTIVE");
+  }
+});
 
 test("nova oferta mais barata e troca de EAN impedem cobrança antiga", async()=>{
   const f=fixture(); await reserveSupplierInventory(f.tx,f.item);

@@ -54,6 +54,29 @@ test("product API creation keeps distributor draft pending photo and shipping re
   assert.match(JSON.stringify(f.audits), /imageAssetId/);
 });
 
+test("PATCH publica retirada exclusiva somente por ADMIN, com foto e oferta ANB, preservando bloqueio nas edições", async () => {
+  for (const scenario of ["valid", "no-opt-in", "manager", "no-photo", "expired", "no-stock", "other-supplier", "assisted", "identity", "held"]) {
+    const f = await harness(true, scenario !== "no-photo", "DRAFT", scenario === "manager" ? "MANAGER" : "ADMIN");
+    const now = Date.now();
+    Object.assign(f.product, { supplierOffers: [{ id: "synthetic-offer", supplier: scenario === "other-supplier" ? "PROFARMA" : "ANB",
+      eanNormalized: "07896181915638", unitCostCents: 1000, available: true, stockQuantity: scenario === "no-stock" ? 0 : 10,
+      allocationQuantity: 10, reservedQuantity: 0, committedQuantity: 0,
+      observedAt: new Date(now - 120_000), validUntil: new Date(now + (scenario === "expired" ? -60_000 : 60_000)) }] });
+    if (scenario === "held") f.product.shippingProfile = { notifyOnlyPendingLogistics: true };
+    const response = await f.run({ publishPickupOnly: scenario === "no-opt-in" ? undefined : true, photoReviewConfirmed: scenario !== "manager",
+      ...(scenario === "assisted" ? { requiresPrescription: true } : {}), ...(scenario === "identity" ? { name: "Outra identidade sintética" } : {}) });
+    assert.equal(response.status, scenario === "valid" ? 200 : scenario === "manager" ? 403 : 422, scenario);
+    if (scenario !== "valid") { assert.equal(f.writes.length, 0, scenario); continue; }
+    assert.match(JSON.stringify(f.product.shippingProfile), /"pickupOnly":true/);
+    assert.match(JSON.stringify(f.audits), /pickupOnlyPublication/);
+    assert.equal((await f.run({ price: 12 })).status, 200);
+    assert.match(JSON.stringify(f.product.shippingProfile), /"pickupOnly":true/);
+    assert.equal((await f.run({ shippingProfile: { enabled: false, transportReviewed: false, measurementBasis: "unknown", weightGrams: null,
+      widthCm: null, heightCm: null, lengthCm: null, reference: null } })).status, 200);
+    assert.match(JSON.stringify(f.product.shippingProfile), /"pickupOnly":true/);
+  }
+});
+
 test("MANAGER cannot append another product photo while retaining the cover", async () => {
   const f = await harness(true, true, "ACTIVE", "MANAGER");
   assert.equal((await f.run({ imageAssetId: "asset", imageUrls: ["/uploads/products/other.webp"] })).status, 403);

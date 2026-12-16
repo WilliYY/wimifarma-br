@@ -1,4 +1,5 @@
 import { isNotifyOnlyPendingLogistics } from "./notify-only";
+import { isPickupOnly } from "./pickup-only";
 import { shippingAdminProfileSchema, shippingDraftSchema } from "@/features/shipping/product-draft";
 import { permittedShippingServices, requiresPharmacyShippingSupport } from "@/features/shipping/eligibility";
 import { shippingProfileSchema } from "@/features/shipping/schema";
@@ -15,6 +16,13 @@ type PublicationProduct = {
 /** Caller validates the effective product under the existing catalog/product locks. */
 export function validateShippingPublication(current: { status: string; shippingProfile?: unknown } | null, next: PublicationProduct) {
   if (next.status !== "ACTIVE") return;
+  if (isPickupOnly(next.shippingProfile)) {
+    const raw = next.shippingProfile as Record<string, unknown>;
+    if (raw.pickupOnly !== true || !shippingDraftSchema.safeParse(raw).success || raw.enabled !== false || raw.transportReviewed !== false || isNotifyOnlyPendingLogistics(raw)) {
+      throw new ProductMutationError("Retirada exclusiva não permite aprovação de transporte ou medidas presumidas.");
+    }
+    return;
+  }
   const held = isNotifyOnlyPendingLogistics(next.shippingProfile);
   const wasHeld = isNotifyOnlyPendingLogistics(current?.shippingProfile);
   if (held) {

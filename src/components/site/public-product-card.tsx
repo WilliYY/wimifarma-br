@@ -19,6 +19,7 @@ import { canShowChristmasOffer } from "@/features/offers/christmas";
 import { ChristmasProductBadge } from "./christmas-campaign";
 
 export type RelatedProductCardItem = PublicProductSearchItem & {
+  pickupOnly?: boolean;
   inventorySource?: "PHARMACY" | "DISTRIBUTOR";
   pickupRequiresConfirmation?: boolean;
   isPopularPharmacy: boolean;
@@ -47,6 +48,7 @@ export function PublicProductCard({ product, showShippingEstimate = false, varia
   const cartProduct = {
     supplierDemandAllowed: product.supplierDemandAllowed,
     pickupRequiresConfirmation: product.pickupRequiresConfirmation,
+    pickupOnly: product.pickupOnly,
     inventorySource: product.inventorySource,
     category: product.category,
     id: product.id,

@@ -1,9 +1,10 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { PaymentError } from "@/features/payments/schema";
 import { resolveReservedSupplierPaymentOffer, resolveSupplierOffer } from "./commerce";
+import { isPickupOnly } from "@/features/products/pickup-only";
 
 type Item = { id: string; productId: string | null; supplierOfferId?: string | null; supplierDemandAllowed?: boolean; quantity: number; unitPriceCents: number };
-type PricingProduct = { ean?: string | null; eanNormalized?: string | null; requiresPrescription?: boolean; supplierMarkupBps?: number; supplierPricingBasis?: unknown; catalogClassification?: unknown };
+type PricingProduct = { shippingProfile?: unknown; ean?: string | null; eanNormalized?: string | null; requiresPrescription?: boolean; supplierMarkupBps?: number; supplierPricingBasis?: unknown; catalogClassification?: unknown };
 
 /** Physical rows first by product, then distributor rows by offer: identical global lock order. */
 export function comparePaymentInventoryItems(a: Item & { inventorySource?: string }, b: Item & { inventorySource?: string }) {
@@ -47,6 +48,11 @@ export async function validateSupplierPayment(tx: Prisma.TransactionClient, item
   const offer = await lockOffer(tx, item.supplierOfferId);
   const reservation = await tx.supplierInventoryReservation.findUnique({ where: { orderItemId: item.id } });
   if (!offer || offer.productId !== item.productId || !reservation || reservation.status !== "ACTIVE" || reservation.offerId !== offer.id || reservation.quantity !== item.quantity) throw new PaymentError("Reserva do distribuidor indisponível. Revise o pedido.", 409);
+  if (isPickupOnly(product?.shippingProfile) && (item.supplierDemandAllowed === true ||
+    !Number.isSafeInteger(offer.reservedQuantity) || offer.reservedQuantity < reservation.quantity ||
+    (reservation.releasedQuantity ?? 0) !== 0)) {
+    throw new PaymentError("Reserva de retirada exclusiva alterada. Refaça o checkout.", 409);
+  }
   // Add only this order's allocation back for validation; other orders remain counted.
   const selected = resolveReservedSupplierPaymentOffer({ eanNormalized: offer.eanNormalized, ...product, supplierDemandAllowed: item.supplierDemandAllowed === true, supplierOffers: [{ ...offer, reservedQuantity: offer.reservedQuantity - reservation.quantity }] }, offer.id, item.quantity);
   if (!selected || selected.unitPriceCents !== item.unitPriceCents || reservation.unitCostCents !== offer.unitCostCents) throw new PaymentError("Preço ou disponibilidade do distribuidor mudou. Revise o pedido antes de pagar.", 409);

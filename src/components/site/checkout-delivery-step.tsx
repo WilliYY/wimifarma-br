@@ -20,7 +20,8 @@ type Props = { address: Address; initialAddress?: Pick<Address, "street" | "neig
 export function CheckoutDeliveryStep({ address, initialAddress, fulfillmentMethod: requestedMethod, onAddress, onMethod, shippingSelection, onShipping, compact = false, discountCents = 0, carrierShippingAvailable = false, pickupRequiresConfirmation = false }: Props) {
   const { items } = useCart();
   const confirmationRequired = pickupRequiresConfirmation || items.some(item => item.pickupRequiresConfirmation);
-  const fulfillmentMethod = confirmationRequired ? "PICKUP" : requestedMethod;
+  const pickupOnly = items.some(item => item.pickupOnly);
+  const fulfillmentMethod = confirmationRequired || pickupOnly ? "PICKUP" : requestedMethod;
   const supplierOrder = items.some(item => item.inventorySource === "DISTRIBUTOR");
   const [status, setStatus] = useState({ loading: false, message: "", failed: false });
   const [retry, setRetry] = useState(0);
@@ -116,9 +117,10 @@ export function CheckoutDeliveryStep({ address, initialAddress, fulfillmentMetho
   }
   return <div className={compact ? "checkout-delivery-compact" : undefined}>
     {supplierOrder && !confirmationRequired && <div className="mb-4"><SupplierPreparationNotice /></div>}
-    {!compact && <><h2 className="text-lg font-black text-ink">Como deseja receber?</h2><p className="mt-2 text-sm leading-6 text-muted">Consulte a entrega pelo CEP ou retire na Wimifarma.</p></>}
+    {pickupOnly && <p className="mb-4 text-sm font-semibold text-ink" role="status">Este carrinho está disponível somente para retirada na farmácia, sem entrega local ou transportadora.</p>}
+    {!compact && <><h2 className="text-lg font-black text-ink">Como deseja receber?</h2><p className="mt-2 text-sm leading-6 text-muted">{pickupOnly ? "Retire na Wimifarma após o aviso de preparo." : "Consulte a entrega pelo CEP ou retire na Wimifarma."}</p></>}
     <fieldset className={`${compact ? "mt-0" : "mt-6 sm:grid-cols-2"} grid gap-3`}><legend className="sr-only">Entrega ou retirada</legend>
-      {([{ value: "DELIVERY", label: "Receber em casa", detail: "Consulte a cobertura pelo CEP", Icon: MapPin }, { value: "PICKUP", label: "Retirar na farmacia", detail: "Av. Minas Gerais, 2263", Icon: Store }] as const).filter(option => !confirmationRequired || option.value === "PICKUP").map(({ value, label, detail, Icon }) => <label className={`relative flex ${compact ? "min-h-20" : "min-h-24"} cursor-pointer items-center gap-3 rounded-xl border p-4 transition focus-within:ring-2 focus-within:ring-brand ${fulfillmentMethod === value ? "border-brand bg-brand-soft" : "border-line hover:border-brand/40 hover:bg-surface-subtle/50"}`} key={value}><input checked={fulfillmentMethod === value} className="sr-only" name="fulfillment" onChange={() => onMethod(value)} type="radio" value={value} /><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white"><Icon className="h-4 w-4 text-brand" /></span><span className="min-w-0"><strong className="block text-sm text-ink">{label}</strong><span className="mt-1 block text-xs leading-5 text-muted">{detail}</span></span>{fulfillmentMethod === value && <Check className="ml-auto h-4 w-4 shrink-0 text-brand" />}</label>)}
+      {([{ value: "DELIVERY", label: "Receber em casa", detail: "Consulte a cobertura pelo CEP", Icon: MapPin }, { value: "PICKUP", label: "Retirar na farmacia", detail: "Av. Minas Gerais, 2263", Icon: Store }] as const).filter(option => (!confirmationRequired && !pickupOnly) || option.value === "PICKUP").map(({ value, label, detail, Icon }) => <label className={`relative flex ${compact ? "min-h-20" : "min-h-24"} cursor-pointer items-center gap-3 rounded-xl border p-4 transition focus-within:ring-2 focus-within:ring-brand ${fulfillmentMethod === value ? "border-brand bg-brand-soft" : "border-line hover:border-brand/40 hover:bg-surface-subtle/50"}`} key={value}><input checked={fulfillmentMethod === value} className="sr-only" name="fulfillment" onChange={() => onMethod(value)} type="radio" value={value} /><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white"><Icon className="h-4 w-4 text-brand" /></span><span className="min-w-0"><strong className="block text-sm text-ink">{label}</strong><span className="mt-1 block text-xs leading-5 text-muted">{detail}</span></span>{fulfillmentMethod === value && <Check className="ml-auto h-4 w-4 shrink-0 text-brand" />}</label>)}
     </fieldset>
     {fulfillmentMethod === "DELIVERY" ? <>
       <div className={`delivery-address-grid mt-5 grid min-w-0 items-end gap-3 ${compact ? "grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-12"}`}>
@@ -144,6 +146,6 @@ export function CheckoutDeliveryStep({ address, initialAddress, fulfillmentMetho
       {confirmationRequired && <p className="mt-4 text-sm leading-6 text-ink" role="status">Solicitação de retirada. A farmácia confirma a disponibilidade antes de você pagar. Aguarde a confirmação antes de ir à loja.</p>}
       <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-pharma-green"><Store aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />Aguarde a equipe confirmar que o pedido está pronto.</p>
     </div>}
-    {!confirmationRequired && <p className="mt-4 text-xs leading-5 text-muted">Consulte seu CEP para frete grátis. O benefício depende dos produtos, da composição do pedido e da cotação atual.</p>}
+    {!confirmationRequired && !pickupOnly && <p className="mt-4 text-xs leading-5 text-muted">Consulte seu CEP para frete grátis. O benefício depende dos produtos, da composição do pedido e da cotação atual.</p>}
   </div>;
 }

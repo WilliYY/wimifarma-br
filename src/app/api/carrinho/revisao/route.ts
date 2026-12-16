@@ -22,6 +22,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ data: { products: products.map(product => toPickupSaleProduct(product)).map(product => ({
       catalogClassification: product.catalogClassification,
       pickupRequiresConfirmation: product.pickupRequiresConfirmation,
+      pickupOnly: product.pickupOnly,
       id: product.id, name: productDisplayName(product.name, product.activeIngredients), slug: product.slug, category: product.category, imageUrl: product.imageUrl,
       unitPriceCents: moneyToCents((product.promotionalPrice ?? product.price).toString()),
       originalPriceCents: product.promotionalPrice ? moneyToCents(product.price.toString()) : null,

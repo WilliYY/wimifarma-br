@@ -34,6 +34,22 @@ async function fixture(role: string | null = "ADMIN") {
   return { rows, queries, run: () => loaded.exports.GET() };
 }
 
+test("listagem expõe elegibilidade de retirada somente ao ADMIN e exige ANB atual com saldo literal", async () => {
+  for (const role of ["ADMIN", "MANAGER"]) {
+    const f = await fixture(role);
+    for (const row of f.rows) Object.assign(row, { status: "DRAFT", isPopularPharmacy: false });
+    Object.assign(f.rows[1].supplierOffers[0], { stockQuantity: 5 });
+    Object.assign(f.rows[2].supplierOffers[0], { stockQuantity: 0 });
+    Object.assign(f.rows[3].supplierOffers[0], { stockQuantity: 5, validUntil: new Date(Date.now() - 1) });
+    Object.assign(f.rows[4].supplierOffers[0], { stockQuantity: 5, supplier: "PROFARMA" });
+    const result = await (await f.run()).json();
+    if (role === "ADMIN") {
+      assert.equal(result.data[1].pickupOnlyPublicationEligible, true);
+      for (const index of [0, 2, 3, 4, 5]) assert.equal(result.data[index].pickupOnlyPublicationEligible, false, String(index));
+    } else for (const item of result.data) assert.equal(Object.hasOwn(item, "pickupOnlyPublicationEligible"), false);
+  }
+});
+
 test("listagem administrativa inclui todo o catálogo e novas entradas depois de 100 itens", async () => {
   const f = await fixture();
   const response = await f.run();

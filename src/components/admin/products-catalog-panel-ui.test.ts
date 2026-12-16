@@ -13,6 +13,57 @@ function fixtureStyles() {
   return styles ??= postcss([tailwind()]).process(readFileSync("src/app/globals.css", "utf8"), { from: "src/app/globals.css" }).then(result => result.css);
 }
 
+test("editor exige checkbox ADMIN explícito junto à ativação e não grava ao abrir", async () => {
+  const bundle = await build({ stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ProductsCatalogPanel} from './src/components/admin/products-catalog-panel';createRoot(document.getElementById('root')).render(<ProductsCatalogPanel canManageCashback={window.fixtureAdmin} canManageShipping={window.fixtureAdmin}/>);`, resolveDir: process.cwd(), loader: "tsx" },
+    bundle: true, write: false, jsx: "automatic", platform: "browser", format: "iife", define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" } });
+  const browser = await chromium.launch();
+  try {
+    for (const [admin, eligible] of [[true, true], [true, false], [false, true]]) {
+      const page = await browser.newPage();
+      const writes: Record<string, unknown>[] = [];
+      const product = { id: "synthetic", inventorySource: "DISTRIBUTOR", name: "Sabonete sintético 90 g", brand: "Marca sintética", category: "Higiene",
+        ean: "7896181915638", sku: "SYNTHETIC", status: "DRAFT", price: "16.00", promotionalPrice: null, stock: 0, imageUrl: null, imageAssetId: null,
+        slug: "sabonete-sintetico", activeIngredients: [], searchTerms: [], featuredPosition: null, cashbackEnabled: false, cashbackRateBps: 100,
+        requiresPrescription: false, prescriptionType: "UNREVIEWED", isPopularPharmacy: false, pickupOnlyPublicationEligible: eligible,
+        createdAt: "2026-12-16T12:00:00.000Z", updatedAt: "2026-12-16T12:00:00.000Z" };
+      await page.route("**/*", route => {
+        const request = route.request(), path = new URL(request.url()).pathname;
+        if (request.method() === "PATCH") { writes.push(request.postDataJSON()); return route.fulfill({ json: { data: product } }); }
+        if (path === "/fixture.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+        if (path === "/") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html><body><div id="root"></div><script>window.fixtureAdmin=${admin};</script><script src="/fixture.js"></script></body></html>` });
+        if (path === "/api/produtos") return route.fulfill({ json: { data: [product] } });
+        return route.fulfill({ json: { data: [] } });
+      });
+      await page.goto("http://127.0.0.1:3199/");
+      await page.getByRole("tab", { name: /Distribuidoras/ }).click();
+      const edit = page.getByRole("button", { name: `Editar ${product.name}` });
+      await edit.click();
+      const editor = page.getByRole("dialog", { name: "Editar produto" });
+      const option = editor.getByRole("checkbox", { name: "Publicar somente para retirada na farmácia (ANB)" });
+      assert.equal(writes.length, 0);
+      if (!admin || !eligible) { await expect(option).toHaveCount(0); await page.close(); continue; }
+      await expect(option).not.toBeChecked();
+      await expect(option).toBeDisabled();
+      await editor.locator('select[name="status"]').selectOption("ACTIVE");
+      await expect(option).toBeEnabled();
+      await expect(option).not.toBeChecked();
+      await option.check();
+      await editor.getByRole("button", { name: "Salvar alteracoes" }).click();
+      await expect.poll(() => writes.length).toBe(1);
+      assert.equal(writes[0].publishPickupOnly, true);
+      assert.equal(writes[0].status, "ACTIVE");
+      assert.equal(writes[0].expectedUpdatedAt, product.updatedAt);
+      assert.equal(writes[0].shippingProfile, undefined);
+      await expect(editor).toHaveCount(0);
+      await edit.click();
+      await expect(option).not.toBeChecked();
+      await expect(option).toBeDisabled();
+      assert.equal(writes.length, 1);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
 test("catálogo filtra sem gravar e preserva a taxa inativa ao salvar uma descrição", async () => {
   const bundle = await build({
     stdin: { contents: `import React from 'react';import {createRoot} from 'react-dom/client';import {ProductsCatalogPanel} from './src/components/admin/products-catalog-panel';createRoot(document.getElementById('root')).render(<ProductsCatalogPanel canManageCashback/>);`, resolveDir: process.cwd(), loader: "tsx" },

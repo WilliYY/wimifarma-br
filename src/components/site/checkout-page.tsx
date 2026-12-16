@@ -44,10 +44,11 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
   }, draftOwner, true, !needsPrescription);
   const { customer, address, notes, shippingSelection: storedShippingSelection } = draft;
   const pickupRequiresConfirmation = items.some(item => item.pickupRequiresConfirmation);
-  const fulfillmentMethod = pickupRequiresConfirmation ? "PICKUP" : draft.fulfillmentMethod;
+  const pickupOnly = items.some(item => item.pickupOnly);
+  const fulfillmentMethod = pickupRequiresConfirmation || pickupOnly ? "PICKUP" : draft.fulfillmentMethod;
   const effectiveDraft = { ...draft, fulfillmentMethod };
   const requiresShippingSupport = items.some(requiresPharmacyShippingSupport);
-  const shippingSelection = !pickupRequiresConfirmation && carrierShippingAvailable && !requiresShippingSupport ? storedShippingSelection : undefined;
+  const shippingSelection = !pickupOnly && !pickupRequiresConfirmation && carrierShippingAvailable && !requiresShippingSupport ? storedShippingSelection : undefined;
   const [shippingQuoteRevision, setShippingQuoteRevision] = useState(0);
   const [privacyConsent, setPrivacyConsent] = useState(true);
   const [error, setError] = useState("");

@@ -11,6 +11,8 @@ import { classificationIsConsistent } from "@/features/products/catalog-operatio
 import { privateSupplierImageAllowed } from "@/features/product-images/private-supplier-policy";
 import { validatePhotoPublication } from "@/features/products/photo-publication-policy";
 import { validateShippingPublication } from "@/features/products/shipping-publication-policy";
+import { approvePickupOnlyPublication } from "@/features/products/pickup-publication-policy";
+import { isPickupOnly } from "@/features/products/pickup-only";
 import { isValidGtin } from "@/features/products/identity";
 
 export const dynamic = "force-dynamic";
@@ -120,7 +122,16 @@ export async function GET() {
     const { supplierOffers: _offers, ...safe } = product;
     void _offers;
     const best = product.inventorySource === "DISTRIBUTOR" ? resolveSupplierOffer({ ...product, supplierDemandAllowed: true }) : null;
-    return { ...serializeProduct(safe, admin), ...(best ? { price: (best.unitPriceCents / 100).toFixed(2) } : {}), supplierPricing: best ? { supplier: best.supplier, ...(admin ? { unitCostCents: best.unitCostCents, pricingBaseCents: best.pricingBaseCents, observedAt: new Date(best.observedAt).toISOString(), quantityVerified: Number.isSafeInteger(best.stockQuantity) && best.stockQuantity! > 0, ...(best.approvedCheapItemFloorCents !== undefined ? { approvedCheapItemFloorCents: best.approvedCheapItemFloorCents } : {}) } : {}), unitPriceCents: best.unitPriceCents, purchaseLimit: best.purchaseLimit, demandAllowed: true, validUntil: new Date(best.validUntil).toISOString() } : null };
+    let pickupOnlyPublicationEligible = false;
+    if (admin && product.status === "DRAFT") {
+      try {
+        approvePickupOnlyPublication(product, { ...product, status: "ACTIVE" }, "ADMIN", false);
+        pickupOnlyPublicationEligible = true;
+      } catch (error) {
+        if (!(error instanceof ProductMutationError)) throw error;
+      }
+    }
+    return { ...serializeProduct(safe, admin), ...(admin ? { pickupOnlyPublicationEligible } : {}), ...(best ? { price: (best.unitPriceCents / 100).toFixed(2) } : {}), supplierPricing: best ? { supplier: best.supplier, ...(admin ? { unitCostCents: best.unitCostCents, pricingBaseCents: best.pricingBaseCents, observedAt: new Date(best.observedAt).toISOString(), quantityVerified: Number.isSafeInteger(best.stockQuantity) && best.stockQuantity! > 0, ...(best.approvedCheapItemFloorCents !== undefined ? { approvedCheapItemFloorCents: best.approvedCheapItemFloorCents } : {}) } : {}), unitPriceCents: best.unitPriceCents, purchaseLimit: best.purchaseLimit, demandAllowed: !isPickupOnly(product.shippingProfile), validUntil: new Date(best.validUntil).toISOString() } : null };
   }) }, { headers: { "Cache-Control": "private, no-store" } });
 }
 

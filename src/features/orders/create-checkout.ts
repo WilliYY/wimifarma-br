@@ -1,4 +1,5 @@
 import { isNotifyOnlyPendingLogistics } from "@/features/products/notify-only";
+import { isPickupOnly } from "@/features/products/pickup-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { productCashbackCents } from "@/features/cashback/rules";
@@ -75,6 +76,9 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
   for (const id of productIds) await tx.$queryRaw`SELECT id FROM "Product" WHERE id = ${id} FOR UPDATE`;
   // Serializa identidade/origem com a edição ADMIN e relê ofertas após obter os locks.
   if (productIds.length) products = await loadProducts();
+  if (input.fulfillmentMethod !== "PICKUP" && products.some(product => isPickupOnly(product.shippingProfile))) {
+    throw new CashbackRuleError("Este carrinho contém produto disponível exclusivamente para retirada na farmácia.", 409);
+  }
   if (products.some(product => isNotifyOnlyPendingLogistics(product.shippingProfile))) throw new CashbackRuleError("Produto indisponível para compra até a revisão logística da farmácia.", 409);
   const needsPrescriptionUpload = products.some(p => p.prescriptionType === "ANTIMICROBIAL");
   if (needsPrescriptionUpload && (!customer || !input.prescriptionUploadId || !requestId)) throw new PrescriptionError("Entre na sua conta e envie a receita do antimicrobiano antes de concluir.");
@@ -132,7 +136,7 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
     const supplier = confirmationProducts.has(product.id) ? resolvePickupConfirmationOffer(product, item.quantity, now)
       : product.inventorySource === "DISTRIBUTOR" ? resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, item.quantity, now) : null;
     if (product.inventorySource === "DISTRIBUTOR" && !supplier) throw new PaymentError("A disponibilidade do distribuidor mudou. Revise o carrinho.", 409);
-    return { ...item, supplierDemandAllowed: product.inventorySource === "DISTRIBUTOR", inventorySource: product.inventorySource ?? "PHARMACY", supplierOfferId: supplier?.id, supplierCode: supplier?.supplier,
+    return { ...item, supplierDemandAllowed: product.inventorySource === "DISTRIBUTOR" && !isPickupOnly(product.shippingProfile), inventorySource: product.inventorySource ?? "PHARMACY", supplierOfferId: supplier?.id, supplierCode: supplier?.supplier,
       cashbackDiscountCents: discounts[index].cashbackDiscountCents, wimicoinsDiscountPoints: discounts[index].wimicoinsDiscountPoints,
       storeCreditDiscountCents: discounts[index].storeCreditDiscountCents,
       cashbackEarnedCents: earned, cashbackRateBps: earned > 0 ? product.cashbackRateBps : 0,

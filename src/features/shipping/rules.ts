@@ -1,4 +1,5 @@
 import { isNotifyOnlyPendingLogistics } from "@/features/products/notify-only";
+import { isPickupOnly } from "@/features/products/pickup-only";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { physicalShippingProfileSchema, shippingOptionSchema, shippingProfileSchema, shippingQuotePayloadSchema, ShippingError, type ShippingOption, type ShippingQuotePayload } from "./schema";
 import { requiresPharmacyShippingSupport } from "./eligibility";
@@ -59,6 +60,7 @@ export type ShippingProduct = {
   shippingProfile: unknown; updatedAt: Date;
 };
 export function validateShippingProduct(product: ShippingProduct) {
+  if (isPickupOnly(product.shippingProfile)) throw new ShippingError(`${product.name}: disponível exclusivamente para retirada na farmácia.`);
   if (isNotifyOnlyPendingLogistics(product.shippingProfile)) throw new ShippingError(`${product.name}: a revisão logística está pendente; disponível somente para aviso de reposição.`);
   if (requiresPharmacyShippingSupport(product)) {
     throw new ShippingError(`${product.name}: o envio precisa de atendimento da farmácia.`);

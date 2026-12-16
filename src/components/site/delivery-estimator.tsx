@@ -96,6 +96,13 @@ export function DeliveryEstimator({ product, quantity, initialPostalCode, onPost
     }
   }
 
+  if (items.some(item => item.pickupOnly)) return (
+    <section aria-labelledby={titleId} className={compact ? "min-w-0" : "rounded-2xl border border-line bg-white p-4 sm:rounded-3xl sm:p-6"}>
+      <h2 className="flex items-center gap-2 text-sm font-bold text-ink" id={titleId}><Store aria-hidden="true" className="h-4 w-4 text-brand" />Somente retirada na farmácia</h2>
+      <p className="mt-2 text-sm leading-6 text-muted">Este carrinho contém produto sem entrega local ou envio por transportadora. Aguarde a confirmação de preparo antes de retirar.</p>
+    </section>
+  );
+
   if (items.some(item => item.pickupRequiresConfirmation)) return (
     <section aria-labelledby={titleId} className={compact ? "min-w-0" : "rounded-2xl border border-line bg-white p-4 sm:rounded-3xl sm:p-6"}>
       <h2 className="flex items-center gap-2 text-sm font-bold text-ink" id={titleId}><Store aria-hidden="true" className="h-4 w-4 text-brand" />Retirada grátis na farmácia</h2>
