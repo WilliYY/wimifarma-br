@@ -1,5 +1,5 @@
 import { isNotifyOnlyPendingLogistics } from "@/features/products/notify-only";
-import { isPickupOnly } from "@/features/products/pickup-only";
+import { isPickupOnly, requiresCurrentAnbOffer } from "@/features/products/pickup-only";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { productCashbackCents } from "@/features/cashback/rules";
@@ -136,7 +136,7 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
     const supplier = confirmationProducts.has(product.id) ? resolvePickupConfirmationOffer(product, item.quantity, now)
       : product.inventorySource === "DISTRIBUTOR" ? resolveSupplierOffer({ ...product, supplierDemandAllowed: true }, item.quantity, now) : null;
     if (product.inventorySource === "DISTRIBUTOR" && !supplier) throw new PaymentError("A disponibilidade do distribuidor mudou. Revise o carrinho.", 409);
-    return { ...item, supplierDemandAllowed: product.inventorySource === "DISTRIBUTOR" && !isPickupOnly(product.shippingProfile), inventorySource: product.inventorySource ?? "PHARMACY", supplierOfferId: supplier?.id, supplierCode: supplier?.supplier,
+    return { ...item, supplierDemandAllowed: product.inventorySource === "DISTRIBUTOR" && !requiresCurrentAnbOffer(product.shippingProfile), inventorySource: product.inventorySource ?? "PHARMACY", supplierOfferId: supplier?.id, supplierCode: supplier?.supplier,
       cashbackDiscountCents: discounts[index].cashbackDiscountCents, wimicoinsDiscountPoints: discounts[index].wimicoinsDiscountPoints,
       storeCreditDiscountCents: discounts[index].storeCreditDiscountCents,
       cashbackEarnedCents: earned, cashbackRateBps: earned > 0 ? product.cashbackRateBps : 0,

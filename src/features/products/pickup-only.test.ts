@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isPickupOnly, pickupOnlyProfile, preservePickupOnly } from "./pickup-only";
+import { isPickupOnly, requiresCurrentAnbOffer, pickupOnlyProfile, preservePickupOnly } from "./pickup-only";
 import { approvePickupOnlyPublication } from "./pickup-publication-policy";
 import { productUpdateSchema } from "./schema";
 import { resolveSupplierOffer, toSaleProduct } from "../supplier-catalog/commerce";
@@ -79,4 +79,29 @@ test("API aceita só a opção explícita e recusa marcador dentro do perfil", (
   assert.equal(productUpdateSchema.safeParse(input).success, true);
   for (const publishPickupOnly of [false, "true", 1]) assert.equal(productUpdateSchema.safeParse({ ...input, publishPickupOnly }).success, false);
   assert.equal(productUpdateSchema.safeParse({ ...input, shippingProfile: pickupOnlyProfile() }).success, false);
+});
+
+
+test("oferta ANB continua obrigatória após liberação de entrega, inclusive marcador malformado", () => {
+  for (const value of [true, false, null, "false", undefined, 0]) {
+    const shippingProfile = { anbCurrentOfferRequired: value };
+    assert.equal(requiresCurrentAnbOffer(shippingProfile), true);
+    assert.equal(isPickupOnly(shippingProfile), false);
+    const strict = { ...product, shippingProfile, supplierDemandAllowed: true };
+    const sale = toSaleProduct(strict, now);
+    assert.equal(sale.pickupOnly, undefined);
+    assert.equal(sale.supplierDemandAllowed, false);
+    assert.equal(sale.stock, 10);
+    for (const patch of [{ supplier: "PROFARMA" }, { stockQuantity: null }, { stockQuantity: 0 },
+      { allocationQuantity: 0 }, { reservedQuantity: 10 }, { available: false }, { validUntil: new Date(now - 1) }]) {
+      const changed = { ...strict, supplierOffers: [{ ...offer, ...patch }] };
+      assert.equal(resolveSupplierOffer(changed, 1, now), null, JSON.stringify(patch));
+      assert.equal(toSaleProduct(changed, now).availableForPurchase, false);
+    }
+    assert.equal(resolveSupplierOffer(strict, 11, now), null);
+  }
+  assert.equal(requiresCurrentAnbOffer(pickupOnlyProfile()), true);
+  for (const profile of [null, undefined, false, "anbCurrentOfferRequired", {}, Object.create({ anbCurrentOfferRequired: true })]) {
+    assert.equal(requiresCurrentAnbOffer(profile), false);
+  }
 });

@@ -4,9 +4,18 @@ export function isPickupOnly(profile: unknown): boolean {
     Object.hasOwn(profile, "pickupOnly");
 }
 
+/** Keep current ANB supply mandatory after a separate transport approval. */
+export function requiresCurrentAnbOffer(profile: unknown): boolean {
+  return isPickupOnly(profile) || (profile !== null && typeof profile === "object" &&
+    Object.hasOwn(profile, "anbCurrentOfferRequired"));
+}
+
 /** Ordinary edits never release the delivery restriction. */
 export function preservePickupOnly(current: unknown, next: unknown): unknown {
-  if (!isPickupOnly(current) || next === undefined) return next;
+  if (next === undefined || !requiresCurrentAnbOffer(current)) return next;
+  if (!isPickupOnly(current)) {
+    return { ...(next !== null && typeof next === "object" && !Array.isArray(next) ? next : {}), anbCurrentOfferRequired: true };
+  }
   return { ...(next !== null && typeof next === "object" && !Array.isArray(next) ? next : {}), pickupOnly: true,
     enabled: false, transportReviewed: false };
 }

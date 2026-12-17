@@ -1,5 +1,5 @@
 import { isNotifyOnlyPendingLogistics } from "@/features/products/notify-only";
-import { isPickupOnly } from "@/features/products/pickup-only";
+import { isPickupOnly, requiresCurrentAnbOffer } from "@/features/products/pickup-only";
 import { publicProductImageUrl, publicProductImageUrls } from "@/features/product-images/private-supplier-policy";
 import { priceWithMarkup } from "@/features/supplier-planning/planning";
 import { prescriptionTypes, requiresPurchaseAssistance } from "@/features/products/purchase-policy";
@@ -83,8 +83,8 @@ export function resolveReservedSupplierPaymentOffer(product: SupplierOfferProduc
 function resolveOffer(product: SupplierOfferProduct, quantity: number, now: number, options?: SupplierOfferOptions,
   context?: { observationOnly?: boolean; reservedOfferId?: string }) {
   if (isNotifyOnlyPendingLogistics(product.shippingProfile)) return null;
-  const pickupOnly = isPickupOnly(product.shippingProfile);
-  if (pickupOnly) {
+  const currentAnbOfferRequired = requiresCurrentAnbOffer(product.shippingProfile);
+  if (currentAnbOfferRequired) {
     product = { ...product, supplierDemandAllowed: false };
     options = undefined;
   }
@@ -102,7 +102,7 @@ function resolveOffer(product: SupplierOfferProduct, quantity: number, now: numb
   // structurally valid offer without rewriting its dates or inventory accounting.
   // Zero stock is usable only by the pickup request that the pharmacy confirms.
   return (product.supplierOffers ?? []).flatMap(offer => {
-    if (pickupOnly && (offer.supplier !== "ANB" || offer.stockQuantity === null || offer.stockQuantity < 1)) return [];
+    if (currentAnbOfferRequired && (offer.supplier !== "ANB" || offer.stockQuantity === null || offer.stockQuantity < 1)) return [];
     if (!isPurchaseSupplier(offer.supplier) && !context?.observationOnly &&
       (!context?.reservedOfferId || offer.id !== context.reservedOfferId)) return [];
     const observedAt = new Date(offer.observedAt).getTime();
@@ -145,7 +145,7 @@ export function withCommerceAvailability<T extends CommerceProduct>(product: T, 
     ...safe, ...(isPickupOnly(product.shippingProfile) ? { pickupOnly: true } : {}), inventorySource, pmcReference, supplierDemandAllowed: false, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: imageUrl && !product.requiresPrescription ? product.imageAsset : null, ...terms,
   };
   return {
-    ...safe, ...(isPickupOnly(product.shippingProfile) ? { pickupOnly: true } : {}), inventorySource, pmcReference, supplierDemandAllowed: !isPickupOnly(product.shippingProfile) && terms.availableForPurchase, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: null, ...terms,
+    ...safe, ...(isPickupOnly(product.shippingProfile) ? { pickupOnly: true } : {}), inventorySource, pmcReference, supplierDemandAllowed: !requiresCurrentAnbOffer(product.shippingProfile) && terms.availableForPurchase, imageUrl, imageUrls: publicProductImageUrls(product), imageAsset: null, ...terms,
   };
 }
 

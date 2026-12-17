@@ -44,3 +44,15 @@ Para retirar a restrição, usar o fluxo ADMIN de fretes `PUT /api/admin/fretes/
 ## Validação
 
 As regressões cobrem autorização, opt-in, identidade, fotos, assistência, oferta vencida/sem saldo/sem cota, persistência do marcador, publicação sem peso, carrinho misto, DELIVERY manual, cotação antiga, estimativa local/nacional, reserva/pagamento e liberação futura somente com medidas reais. Testes usam dados sintéticos e adaptadores locais; não comprovam produção, transporte ou aceite do fornecedor.
+
+## Estimativa para o contrato direto dos Correios em 17/12/2026
+
+Para a operação ANB, o titular solicitou entrega com dimensões e peso estimados. O fluxo individual do painel continua exigindo medição real para remover a exclusividade de retirada. A revisão em lote usa a função de servidor `reviewAnbEstimatedShipping` como alternativa explícita. Nenhuma rota pública ou permissão de colaborador foi adicionada.
+
+O operador precisa comprovar uma sessão ADMIN vigente e a conta administradora ativa. Deve conferir apresentação, bula, conservação em temperatura ambiente, proteção e transporte para cada GTIN. A revisão abrange apenas produtos ativos ANB de receita comum, inicialmente restritos à retirada, com pacote estimado completo e sem restrição conflitante. A aprovação mantém a caixa original lacrada, com proteção contra impacto, umidade, luz e calor. Para colírios exige também vedação e identificação nas três faces. Inaladores só entram se o conjunto contém pó seco sem propelente e a apresentação foi conferida. Conservação especial, antimicrobianos e controle especial ficam fora.
+
+A prévia e a aplicação autenticadas devem usar a mesma lista e o mesmo plano. Sob trava de catálogo, produto e oferta, confira ID, EAN, nome, revisão, perfil completo, cota livre, preço, ST, validade e disponibilidade. Registre na auditoria de produto o perfil anterior, perfil novo, oferta e evidência individual, com o hash do plano. Qualquer divergência aborta o lote. Reverter por revisão administrativa com comparação da versão e dos perfis, preservando o histórico de auditoria.
+
+A base continua `estimated`. Somente o canal [Correios direto](correios-direto-checkout-2026-11-18.md) recebe aprovação PAC 03298 e SEDEX 03220. Os intermediadores ficam sem serviços aprovados. O marcador interno `anbCurrentOfferRequired` mantém a exigência de oferta ANB vigente com saldo literal e cota livre após abrir o transporte. Edições comuns conservam essa exigência. Falta de oferta ou vencimento impede nova compra para qualquer modalidade. A conferência farmacêutica permanece obrigatória.
+
+Validar o carrinho e as cotações por CEP depois da aplicação. Na expedição, medir e pesar o pacote protegido, conferir os limites de conservação durante o trajeto e refazer a cotação se necessário. A habilitação depende da cobertura no CEP e do serviço disponível. Ela não comprova a aceitação física da postagem.

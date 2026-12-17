@@ -30,10 +30,11 @@ function fixture() {
 }
 
 test("pagamento de retirada exclusiva revalida oferta vigente, saldo, cota e sua reserva sem demanda", async () => {
+  for (const shippingProfile of [pickupOnlyProfile(), { anbCurrentOfferRequired: true }, { anbCurrentOfferRequired: false }])
   for (const scenario of ["valid", "expired", "zero", "unknown", "allocation", "reservation", "released", "demand", "other-supplier"]) {
     const f = fixture();
     f.offer.stockQuantity = 5;
-    const product = { eanNormalized: f.offer.eanNormalized, shippingProfile: pickupOnlyProfile() };
+    const product = { eanNormalized: f.offer.eanNormalized, shippingProfile };
     const item = { ...f.item, supplierDemandAllowed: false };
     await reserveSupplierInventory(f.tx, item, product);
     assert.equal(f.offer.reservedQuantity, 2);
@@ -199,5 +200,19 @@ test("DM/GAM bloqueiam reserva nova e retirada sem reserva, preservando pagament
     f.records[0].status = "ACTIVE";
     f.records[0].offerId = "legacy-other";
     await assert.rejects(validateSupplierPayment(f.tx, f.item), /Reserva/);
+  }
+});
+
+
+test("reserva com marcador ANB não admite demanda, oferta vencida, desconhecida ou outro fornecedor", async () => {
+  for (const patch of [{ stockQuantity: null }, { stockQuantity: 0 }, { stockQuantity: 1 },
+    { allocationQuantity: 1 }, { validUntil: new Date(0) }, { supplier: "PROFARMA" }]) {
+    const f = fixture();
+    Object.assign(f.offer, { stockQuantity: 5 }, patch);
+    const product = { eanNormalized: f.offer.eanNormalized, shippingProfile: { anbCurrentOfferRequired: null } };
+    await assert.rejects(reserveSupplierInventory(f.tx, { ...f.item, supplierDemandAllowed: true }, product), /oferta/);
+    await assert.rejects(validateUnreservedPickupOffer(f.tx, f.item, product, true), /oferta/);
+    assert.equal(f.records.length, 0);
+    assert.equal(f.offer.reservedQuantity, 0);
   }
 });

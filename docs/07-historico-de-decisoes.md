@@ -1872,3 +1872,7 @@ O título “Sua farmácia [logo] tem tudo” usa uma composição centralizada 
 ## 14/11/2026 — Chave exclusiva de envio para a Brevo
 
 O site passa a aceitar SMTP com TLS e verificação obrigatória do certificado. A chave SMTP autentica o envio com menos permissões na Brevo. A seleção é feita no ambiente privado do servidor e credenciais SMTP incompletas impedem o envio. Os modos de recuperação, pedidos e carrinho seguem separados. A homologação começa com uma amostra na caixa interna, conferindo a entrega, a apresentação e o rastreamento sob a política da conta. [Configuração e validação do SMTP](141-brevo-homologacao-interna.md#transporte-smtp-14112026).
+
+## 2026-12-17 — Liberação ANB por estimativa revisada no contrato direto
+
+O lote administrativo por GTIN pode habilitar PAC e SEDEX diretos para apresentações com conservação e acondicionamento comprovados. A aprovação separa disponibilidade comercial e transporte. Preserva a exigência de oferta ANB vigente, cota e saldo no catálogo, na reserva e no pagamento mesmo após retirar a restrição de entrega. O painel comum mantém a exigência de medidas reais. Ver [revisão ANB por estimativa](publicacao-anb-retirada-exclusiva.md).

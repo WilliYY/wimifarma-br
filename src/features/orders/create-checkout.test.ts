@@ -68,6 +68,20 @@ test("checkout de distribuidor em retirada exclusiva persiste demanda desativada
   assert.equal(items.create[0].supplierDemandAllowed, false);
 });
 
+test("checkout com oferta ANB obrigatória permite entrega e persiste demanda desativada", async () => {
+  for (const fulfillmentMethod of ["PICKUP", "DELIVERY"]) {
+  const now = Date.now();
+  const f = await createFixture("UNREVIEWED", false, { anbCurrentOfferRequired: false }, { inventorySource: "DISTRIBUTOR", ean: "7896181915638", supplierMarkupBps: 6000,
+    supplierOffers: [{ id: "synthetic-offer", supplier: "ANB", eanNormalized: "07896181915638", unitCostCents: 1000,
+      available: true, stockQuantity: 10, allocationQuantity: 10, reservedQuantity: 0, committedQuantity: 0,
+      observedAt: new Date(now - 60_000), validUntil: new Date(now + 60_000) }] });
+  await f.run({ fulfillmentMethod, items: [{ productId: "product-test", quantity: 1, expectedUnitPriceCents: 1600 }] });
+  const items = f.saved()?.items as { create: { supplierDemandAllowed: boolean }[] };
+  assert.equal(items.create[0].supplierDemandAllowed, false);
+  assert.equal(f.saved()?.fulfillmentMethod, fulfillmentMethod);
+  }
+});
+
 test("criação persiste snapshot calculado no servidor e não aceita conferência do cliente", async () => {
   const fixture = await createFixture("ORDINARY");
   await fixture.run();
