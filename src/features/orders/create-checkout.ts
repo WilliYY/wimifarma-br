@@ -100,6 +100,14 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
   }
   const prepared = prepareCheckoutOrder(saleProducts, input.items);
   if (!prepared.ok) throw new CashbackRuleError(prepared.message, prepared.code === "NOT_FOUND" ? 404 : 409, prepared.code);
+  // A stale page must not create a manual order when an online gateway is enabled.
+  // Check after replay so an existing request always returns the original order.
+  if (input.paymentMethod === "PIX" && await tx.paymentIntegration.findFirst({
+    where: { id: { in: ["mercado-pago", "asaas"] }, enabled: true, environment: "production" },
+    select: { id: true },
+  })) {
+    throw new PaymentError("O Pix agora é gerado no site. Atualize a página e escolha Pix novamente.", 422);
+  }
   const hasSupplierItems = products.some(p => p.inventorySource === "DISTRIBUTOR");
   if (isTest && hasSupplierItems) throw new PaymentError("Na homologação use produtos locais sintéticos, sem comprometer cotas de distribuidores.", 422);
   const preparation = hasSupplierItems && !pickupRequiresConfirmation ? getSupplierPreparationEstimate(new Date(now)) : null;

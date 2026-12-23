@@ -1876,3 +1876,9 @@ O site passa a aceitar SMTP com TLS e verificação obrigatória do certificado.
 ## 2026-12-17 — Liberação ANB por estimativa revisada no contrato direto
 
 O lote administrativo por GTIN pode habilitar PAC e SEDEX diretos para apresentações com conservação e acondicionamento comprovados. A aprovação separa disponibilidade comercial e transporte. Preserva a exigência de oferta ANB vigente, cota e saldo no catálogo, na reserva e no pagamento mesmo após retirar a restrição de entrega. O painel comum mantém a exigência de medidas reais. Ver [revisão ANB por estimativa](publicacao-anb-retirada-exclusiva.md).
+
+## 2026-12-22 — E-mail do pagador e Pix no checkout
+
+A validação de formato ocorre na compra, separada da comprovação de titularidade da conta. Recusa de e-mail e Pix vencido têm orientação própria, sem reenvio automático. A criação transacional impede o Pix manual com gateway ativo e mantém a idempotência das tentativas anteriores. Detalhes em [Mercado Pago](28-mercado-pago.md).
+
+A auditoria anterior ao deploy apontou alertas em dependências transitivas. Atualizamos o override existente de mysql2 para 3.27.0 e fixamos domutils 4.1.2 apenas para htmlparser2 10.1.0. A árvore resolvida também atualiza es-toolkit, semver e minimatch. Para remover os overrides, validar o lockfile, a renderização de e-mails e o build em Node 24. As versões diretas do Prisma e do React Email foram preservadas.

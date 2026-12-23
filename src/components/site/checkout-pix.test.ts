@@ -17,8 +17,8 @@ const bundle = build({
     function RemovePending(){const{removeProduct}=useCart();return <button onClick={()=>removeProduct('synthetic-pending')}>Remover item pendente</button>;}
     const previousAddress = new URLSearchParams(location.search).has('previousAddress');
     createRoot(document.getElementById('root')).render(location.pathname==='/banner'?<PixDiscountBanner/>:
-      <CartProvider>{location.search.includes("confirmation")&&<RemovePending/>}<CheckoutPage initialCustomer={{name:'',phone:'',email:'',street:previousAddress?'Rua anterior':'',neighborhood:previousAddress?'Bairro anterior':''}}
-        isCustomer={true} paymentConfig={location.search==='?manual'?null:{publicKey:'TEST-synthetic',environment:'test',brands:[]}}/></CartProvider>);`,
+      <CartProvider>{location.search.includes("confirmation")&&<RemovePending/>}<CheckoutPage initialCustomer={{name:'',phone:'',email:location.search.includes('mail')?'buyer@example.invalid':'',street:previousAddress?'Rua anterior':'',neighborhood:previousAddress?'Bairro anterior':''}}
+        isCustomer={true} pixUnavailable={location.search==='?outage'} paymentConfig={['?manual','?outage'].includes(location.search)?null:{publicKey:'TEST-synthetic',environment:'test',brands:[]}}/></CartProvider>);`,
     resolveDir: process.cwd(), loader: "tsx" },
   bundle: true, write: false, platform: "browser", format: "iife", jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
@@ -50,10 +50,10 @@ async function fixture(width: number, run: (page: Page, orders: Record<string, u
   const errors: string[] = [];
   try {
     const context = await browser.newContext({ viewport: { width, height: 950 }, reducedMotion: "reduce" });
-    await context.addInitScript(({ confirmation }) => localStorage.setItem("wimifarma-cart-v1", JSON.stringify([
-      { id: "synthetic-item", slug: "synthetic-item", name: "Produto sintético", imageUrl: null, category: "Teste", unitPriceCents: 10000, originalPriceCents: null, stock: 10, requiresPrescription: false, isPopularPharmacy: false, quantity: 1 },
+    await context.addInitScript(({ confirmation, prescription }) => localStorage.setItem("wimifarma-cart-v1", JSON.stringify([
+      { id: "synthetic-item", slug: "synthetic-item", name: "Produto sintético", imageUrl: null, category: "Teste", unitPriceCents: 10000, originalPriceCents: null, stock: 10, requiresPrescription: prescription, ...(prescription ? { prescriptionType: "ANTIMICROBIAL" } : {}), isPopularPharmacy: false, quantity: 1 },
       ...(confirmation ? [{ id: "synthetic-pending", slug: "synthetic-pending", name: "Item pendente sintético", imageUrl: null, category: "Teste", unitPriceCents: 2000, originalPriceCents: null, stock: 10, requiresPrescription: false, isPopularPharmacy: false, quantity: 1, pickupRequiresConfirmation: true }] : []),
-    ])), { confirmation: path.includes("confirmation") });
+    ])), { confirmation: path.includes("confirmation"), prescription: path.includes("prescription") });
     const page = await context.newPage();
     page.on("pageerror", error => errors.push(error.message));
     await context.route("**/*", async route => {
@@ -69,13 +69,31 @@ async function fixture(width: number, run: (page: Page, orders: Record<string, u
       if (url.pathname === "/api/health") return json({ timestamp: "2026-10-19T12:00:00.000Z" });
       if (url.pathname === "/api/minha-conta/cashback") return json({ data: { balance: "10.00" } });
       if (url.pathname === "/api/minha-conta/club") return json({ data: { member: true, joinedAt: null, balancePoints: 2000, pendingPoints: 0, lifetimeEarnedPoints: 2000, lifetimeRedeemedPoints: 0, transactions: [] } });
+      if (url.pathname === "/api/minha-conta/receitas") {
+        const id = request.headers()["x-checkout-request-id"];
+        return json({ data: { id, expiresAt: new Date(Date.now() + 600000).toISOString() } });
+      }
       if (url.pathname === "/api/pedidos") {
         const body = request.postDataJSON(); orders.push(body);
         if (path.includes("confirmation")) return json({ data: { id: "synthetic-pickup", number: "WF-RETIRADA", totalCents: 12000, paymentMethod: body.paymentMethod, pickupRequiresConfirmation: true, preparationReadyAt: "2026-12-04T12:00:00.000Z" } });
         assert.equal(body.onlineMethod, "pix");
+        if (path.includes("mail") || path.includes("expired")) {
+          return json({ data: { id: "synthetic-retry-" + orders.length, number: "WF-RETRY", totalCents: 9700, paymentMethod: "ONLINE" } });
+        }
         assert.equal(body.cashbackRedeemCents, 1000); assert.equal(body.wimicoinsRedeemPoints, 2000);
         assert.equal(Object.hasOwn(body, "pixDiscountCents"), false);
         return json({ data: { id: "synthetic-order", number: "WF-SYNTHETIC", totalCents: 6790, paymentMethod: "ONLINE" } });
+      }
+      if (url.pathname.startsWith("/api/pagamentos/synthetic-retry-")) {
+        const orderId = url.pathname.split("/").at(-1);
+        const first = orderId === "synthetic-retry-1";
+        const expired = path.includes("expired");
+        const payerEmail = first && !expired ? "buyer@example.invalid" : "other@example.invalid";
+        if (request.method() === "POST") assert.deepEqual(request.postDataJSON(), { method: "pix", email: payerEmail });
+        return json({ data: { orderId, number: "WF-RETRY", amountCents: 9700, payerEmail, environment: "test", method: "pix",
+          status: first ? expired ? "CANCELED" : "FAILED" : "PENDING",
+          statusDetail: first ? expired ? "expired" : "invalid_payer_email" : "waiting_transfer",
+          pixCode: first ? null : "NEW-SYNTHETIC-PIX", pixExpiresAt: first ? null : new Date(Date.now() + 7200000).toISOString() } });
       }
       if (url.pathname === "/api/pagamentos/synthetic-order") return json({ data: { orderId: "synthetic-order", number: "WF-SYNTHETIC", amountCents: 6790, status: "PENDING", statusDetail: null, pixCode: "SYNTHETIC-PIX", pixExpiresAt: new Date(Date.now() + 7_200_000).toISOString(), payerEmail: "buyer@example.invalid", qrDataUrl: null, environment: "test", publicKey: "TEST-synthetic", method: "pix" } });
       return route.abort();
@@ -213,6 +231,71 @@ test("checkout manual exige escolha e não converte cartão local em Pix ao troc
     assert.equal(orders.length, 0);
   }, "/checkout?manual");
 });
+
+test("falha de configuração não oferece Pix manual e mantém dinheiro na retirada", async () => {
+  await fixture(390, async (page, orders) => {
+    await page.getByText("Retirar na farmacia", { exact: true }).click();
+    await expect(page.getByText(/Pix temporariamente indisponível/)).toBeVisible();
+    await expect(page.getByRole("radio", { name: "Pix", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Dinheiro na retirada", { exact: true })).toBeVisible();
+    assert.equal(orders.length, 0);
+  }, "/checkout?outage");
+});
+
+for (const reason of ["mail", "expired", "expired-prescription", "mail-prescription"]) {
+  test("Pix permite revisar sem cobrança automática após " + reason, async () => {
+    await fixture(reason.startsWith("mail") ? 390 : 1280, async (page, orders) => {
+      await page.getByText("Retirar na farmacia", { exact: true }).click();
+      await page.getByText("Pix", { exact: true }).click();
+      await page.getByLabel("Nome completo").fill("Pessoa Sintética");
+      await page.getByLabel("WhatsApp / telefone").fill("+55 (44) 99999-0000");
+      const email = page.getByLabel("E-mail", { exact: true });
+      const submit = page.getByRole("button", { name: "Gerar Pix e finalizar" });
+      if (reason.startsWith("mail")) {
+        await expect(email).toHaveValue("buyer@example.invalid");
+      } else {
+        await email.fill("other@example.invalid");
+      }
+      const attach = async () => {
+        const uploaded = page.waitForResponse(response => response.url().endsWith("/api/minha-conta/receitas"), { timeout: 7000 });
+        await page.locator('input[type="file"]').setInputFiles({ name: "sintetico.pdf", mimeType: "application/pdf", buffer: Buffer.from("sintetico") });
+        await uploaded;
+        await expect(page.locator('input[type="file"]')).toBeEnabled();
+      };
+      if (reason.includes("prescription")) await attach();
+      await submit.click();
+      await page.getByRole("button", { name: reason.startsWith("mail") ? "Corrigir e-mail" : "Revisar pedido e gerar novo Pix" }).click();
+      if (reason.startsWith("mail")) {
+        await expect(email).toBeFocused();
+        await expect(email).toHaveAttribute("aria-invalid", "true");
+        await submit.click();
+        await email.fill("sem-arroba");
+        await submit.click();
+        await expect(email).toBeFocused();
+        await email.fill("other@example.invalid");
+      }
+      await expect(email).toHaveValue("other@example.invalid");
+      assert.equal(orders.length, 1);
+      if (reason.includes("prescription")) {
+        if (reason.startsWith("expired")) await expect(page.getByText(/anexe a receita novamente/)).toBeVisible();
+        await submit.click();
+        assert.equal(orders.length, 1);
+        await attach();
+      }
+      await submit.click();
+      await expect(page.getByLabel("Código Pix copia e cola")).toHaveValue("NEW-SYNTHETIC-PIX");
+      if (reason.includes("prescription")) {
+        assert.ok(orders[0].prescriptionUploadId);
+        assert.ok(orders[1].prescriptionUploadId);
+        assert.notEqual(orders[0].prescriptionUploadId, orders[1].prescriptionUploadId);
+      }
+      assert.equal(orders.length, 2);
+      assert.notEqual(orders[0].checkoutRequestId, orders[1].checkoutRequestId);
+      assert.deepEqual(orders[0].items, orders[1].items);
+      assert.equal(orders[1].paymentMethod, "ONLINE");
+    }, "/checkout?" + reason);
+  });
+}
 
 test("retomada usa o snapshot do pagamento sem exigir nova escolha nem criar pedido", async () => {
   await fixture(390, async (page, orders) => {

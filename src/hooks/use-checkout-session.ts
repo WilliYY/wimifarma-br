@@ -14,7 +14,10 @@ export function useCheckoutSession(initial: CheckoutDraft, owner: string, single
     let restored = initial;
     try {
       const saved = persist ? readCheckoutDraft(sessionStorage.getItem(CHECKOUT_DRAFT_KEY), owner) : null;
-      if (saved) restored = saved;
+      if (saved) {
+        restored = saved.customer.email.trim() || !initial.customer.email ? saved
+          : { ...saved, customer: { ...saved.customer, email: initial.customer.email } };
+      }
       else sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);
     } catch { /* Storage can be disabled; checkout still works in memory. */ }
     latest.current = restored;

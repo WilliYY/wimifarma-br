@@ -132,3 +132,14 @@ Revisão em 03/10/2026, após solicitação de novo teste: 13 testes de pagament
 - https://github.com/mercadopago/sdk-js/blob/main/docs/bricks/card-payment.md
 
 Comparação: Payment Brick com Payments API foi considerado, mas a aplicação cadastrada e documentação atual usam Orders com Card Payment Brick. O SDK oficial hospedado v2 cuida dos campos de cartão; servidor usa `fetch`, Zod e criptografia já existentes. Nenhum pacote adicional ou biblioteca de pagamento comunitária foi instalado. Falha do gateway mantém o pedido pendente; o atendimento manual continua disponível para novas compras.
+
+
+## Revisão do checkout de 22/12/2026
+
+O endereço da conta preenche o e-mail no checkout e pode ser editado apenas para o pedido. O rascunho do mesmo usuário mantém um endereço preenchido. O checkout confere o formato e exige o e-mail no pagamento online, sem exigir validação da caixa postal, mudar o cadastro ou dispensar a verificação de recuperação de senha.
+
+Quando o provedor devolve `invalid_payer_email`, o cliente pode voltar diretamente ao campo de e-mail. O Pix encerrado pelo provedor com `expired` permite revisar e iniciar outra tentativa. Nos dois casos o cliente decide se quer enviar de novo. O carrinho é preservado e a nova tentativa passa pelas regras normais de pagamento, preço, estoque, receita e frete. O contador sozinho não gera outra cobrança. Para um novo pedido de antimicrobiano, a receita deve ser anexada novamente porque o arquivo anterior pertence ao pedido encerrado.
+
+Com integração de produção habilitada, uma nova solicitação de Pix manual é recusada antes de criar o pedido. Uma tentativa repetida com a mesma chave e o mesmo conteúdo ainda recupera o pedido original. Se a configuração online estiver indisponível, o checkout oferece recarregar e preserva as modalidades locais aplicáveis. O Pix manual previsto para loja sem integração ativa continua separado.
+
+Na investigação, conferir `PAYMENT_ROUTE_SELECTED`, `PAYMENT_STARTED`, `PAYMENT_RECONCILED` e `SUPPLIER_ORDER_EXPIRED`. A expiração de um pedido sem cobrança e o vencimento do QR Code são eventos distintos. Não deduzir desistência ou cobrança paga pelo status agregado do pedido.

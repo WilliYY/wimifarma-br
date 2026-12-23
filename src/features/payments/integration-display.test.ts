@@ -9,7 +9,7 @@ const bundle = build({ entryPoints: ["src/features/payments/integration.ts"], bu
     builder.onResolve({ filter: /lib\/prisma$|lib\/secret-vault$|\/provider$|asaas-integration$/ }, args => ({ path: args.path, namespace: "fixture" }));
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({ contents:
       args.path.endsWith("prisma") ? "export const getPrisma=()=>fixture.prisma;" :
-      args.path.endsWith("secret-vault") ? "export const decryptValue=()=>JSON.stringify(fixture.secrets); export const encryptValue=()=>({});" :
+      args.path.endsWith("secret-vault") ? "export const decryptValue=()=>fixture.unreadable?'{}':JSON.stringify(fixture.secrets); export const encryptValue=()=>({});" :
       args.path.endsWith("provider") ? "export const mercadoPagoRequest=(...args)=>fixture.request(...args);" :
       "export const readAsaasIntegration=async()=>fixture.asaas;" }));
   } }] });
@@ -19,18 +19,28 @@ async function harness() {
     row: { publicKey: "synthetic-public-key", environment: "production", enabled: true, accountId: "account", revision: 1 },
     asaas: null as null | { enabled: boolean; secrets: { webhookId: string | null; methods: string[] } },
     methods: [{ id: "visa", name: "Visa", status: "active", payment_type_id: "credit_card" }],
-    calls: 0, fail: false,
+    calls: 0, fail: false, unreadable: false,
   };
-  const loaded = { exports: {} as { publicPaymentConfiguration: (isAdmin?: boolean) => Promise<null | { publicKey: string; environment: string; brands: { id: string; name: string; image: string | null }[] }> } };
+  const loaded = { exports: {} as { checkoutPaymentDisplay: typeof import("./integration").checkoutPaymentDisplay; publicPaymentConfiguration: (isAdmin?: boolean) => Promise<null | { publicKey: string; environment: string; brands: { id: string; name: string; image: string | null }[] }> } };
   vm.runInNewContext((await bundle).outputFiles[0].text, { module: loaded, exports: loaded.exports,
     require: createRequire(import.meta.url), URL, Date, console: { error() {}, warn() {} }, fixture: {
       prisma: { paymentIntegration: { findUnique: async () => state.row } },
       secrets: { accessToken: "synthetic-private-access-token", webhookSecret: "synthetic-private-webhook-secret" },
-      get asaas() { return state.asaas; },
+      get asaas() { return state.asaas; }, get unreadable() { return state.unreadable; },
       request: async () => { state.calls++; if (state.fail) throw new Error("synthetic-private-provider-error"); return state.methods; },
     } });
-  return { state, configuration: loaded.exports.publicPaymentConfiguration };
+  return { state, configuration: loaded.exports.publicPaymentConfiguration, display: loaded.exports.checkoutPaymentDisplay };
 }
+
+test("checkout distingue conexão ilegível de pagamento online desativado", async () => {
+  const { state, display } = await harness();
+  state.unreadable = true;
+  assert.equal((await display()).pixUnavailable, true);
+  assert.equal((await display()).paymentConfig, null);
+  state.row.enabled = false;
+  assert.equal((await display()).pixUnavailable, false);
+  assert.equal(state.calls, 0);
+});
 
 test("public configuration preserves ADMIN test access and disabled Asaas/null fallback", async () => {
   const { state, configuration } = await harness();

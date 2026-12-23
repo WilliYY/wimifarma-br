@@ -26,6 +26,7 @@ async function createFixture(prescriptionType: "ORDINARY" | "CONTROLLED" | "UNRE
     shippingProfile, status: "ACTIVE", stock: 5, requiresPrescription, prescriptionType, isPopularPharmacy: false, cashbackEnabled: false, cashbackRateBps: 0, ...identity };
   const tx = {
     $queryRaw: async () => { locked = true; return []; },
+    paymentIntegration: { findFirst: async () => ({ id: "mercado-pago" }) },
     product: { findMany: async ({ select }: { select: Record<string, unknown> }) => { selected = select; return [product, ...additionalProducts].map(item => Object.fromEntries(Object.entries({ ...item, shippingProfile: locked ? item.shippingProfile : undefined }).filter(([key]) => select[key] === true))); } },
     order: { create: async ({ data }: { data: Record<string, unknown> }) => { saved = { ...data, id: "order-test" }; return saved; }, findUniqueOrThrow: async () => saved },
     orderItem: { findMany: async () => [] },
@@ -39,6 +40,12 @@ async function createFixture(prescriptionType: "ORDINARY" | "CONTROLLED" | "UNRE
     ...changes,
   }) };
 }
+
+test("com gateway ativo, PIX manual não cria pedido nem reserva itens", async () => {
+  const f = await createFixture("UNREVIEWED", false);
+  await assert.rejects(f.run({ paymentMethod: "PIX" }), /Pix agora é gerado no site/);
+  assert.equal(f.saved(), undefined);
+});
 
 test("checkout relê retirada exclusiva sob lock e rejeita DELIVERY manual, misto e com cotação antiga", async () => {
   for (const mixed of [false, true]) for (const shippingToken of [undefined, "previously-valid-shipping-quote"]) {
@@ -259,6 +266,7 @@ async function pixCheckout(options: { paymentMethod?: string; onlineMethod?: str
     customer: { findFirst: async () => ({ id: "synthetic-customer" }) }, clubMembership: { findUnique: async () => ({ active: true }) },
     customerCartEmailReminder: { updateMany: async () => ({ count: 0 }) },
     product: { findMany: async () => { productReads++; return [product, ...(options.secondProduct ? [{ ...product, id: "synthetic-second", slug: "synthetic-second", price: "10.25" }] : [])]; } },
+    paymentIntegration: { findFirst: async () => null },
     order: { findUnique: async () => previous, create: async ({ data }: { data: Record<string, unknown> }) => (saved = { ...data, id: "synthetic-order", number: "TEST-PIX" }), findUniqueOrThrow: async () => previous ?? saved },
     cashbackAccount: { update: async (value: unknown) => { reservedCashback = value; } }, cashbackTransaction: { create: async () => ({}) },
     auditLog: { create: async ({ data }: { data: typeof audits[number] }) => { audits.push(data); } },

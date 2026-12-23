@@ -29,11 +29,17 @@ export function readCheckoutDraft(raw: string | null, owner: string, now = Date.
   } catch { return null; }
 }
 
+export function checkoutEmailError(value: string, required: boolean): string | null {
+  const email = value.trim();
+  if (!email) return required ? "Informe seu e-mail para pagar online." : null;
+  return z.email().max(160).safeParse(email).success ? null : "Confira o formato do e-mail, por exemplo, nome@provedor.com.";
+}
+
 export function checkoutStepError(step: CheckoutStep, draft: CheckoutDraft): string | null {
   if (step === 0) {
     if (draft.customer.name.trim().length < 2) return "Informe seu nome completo.";
     if (!normalizeBrazilianPhone(draft.customer.phone)) return "Informe um telefone válido com DDD. Você pode usar +55.";
-    if (draft.customer.email && !z.email().safeParse(draft.customer.email.trim()).success) return "Informe um e-mail valido ou deixe o campo vazio.";
+    return checkoutEmailError(draft.customer.email, false);
   }
   if (step === 1 && draft.fulfillmentMethod === "DELIVERY") {
     const address = draft.address;

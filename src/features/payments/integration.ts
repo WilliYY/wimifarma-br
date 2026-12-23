@@ -38,6 +38,18 @@ export async function publicPaymentConfiguration(isAdmin = false) {
   } catch { console.warn("[mercado-pago] brands-unavailable"); /* Provider fields still identify the accepted brand. */ }
   return { publicKey: row.publicKey, environment: row.environment, brands };
 }
+// An unreadable online connection must never turn into a manual Pix offer.
+export async function checkoutPaymentDisplay(isAdmin = false) {
+  try {
+    const paymentConfig = await publicPaymentConfiguration(isAdmin);
+    const pixUnavailable = !paymentConfig && await paymentAvailability(isAdmin);
+    return { paymentConfig, pixUnavailable };
+  } catch {
+    console.error("[checkout] payment-configuration-unavailable");
+    return { paymentConfig: null, pixUnavailable: true };
+  }
+}
+
 export async function savePaymentIntegration(input: z.infer<typeof paymentSettingsSchema>, userId: string) {
   const existing = await readPaymentIntegration();
   if ((existing?.revision ?? 0) !== input.revision) throw new PaymentError("Configuração alterada. Atualize a página.");

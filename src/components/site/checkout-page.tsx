@@ -10,7 +10,7 @@ import { useCart } from "./cart-provider";
 import { ProductImagePlaceholder } from "./product-image-placeholder";
 import { buildWhatsAppUrl } from "@/lib/whatsapp";
 import { useCheckoutSession } from "@/hooks/use-checkout-session";
-import { checkoutStepError, type CheckoutDraft } from "@/features/orders/checkout-draft";
+import { checkoutEmailError, checkoutStepError, type CheckoutDraft } from "@/features/orders/checkout-draft";
 import { shippingCustomerPrice } from "@/features/shipping/benefit-policy";
 import { CheckoutDeliveryStep } from "./checkout-delivery-step";
 import { CheckoutStoreCredit } from "./checkout-store-credit";
@@ -29,12 +29,12 @@ import { PIX_DISCOUNT_PERCENT, pixDiscountCents } from "@/features/payments/pix-
 type PaymentConfig = { publicKey: string; environment: string; brands: { id: string; name: string; image: string | null }[] } | null;
 type PaymentMethodChoice = "pix" | "card" | "cash" | "manual-card";
 type Result = { id: string; number: string; totalCents: number; paymentMethod: string; preparationReadyAt?: string | null; pickupRequiresConfirmation?: boolean };
-type Props = { initialCustomer: { name: string; phone: string; email: string; street: string; neighborhood: string }; draftOwner?: string; isCustomer?: boolean; paymentConfig?: PaymentConfig; carrierShippingAvailable?: boolean };
+type Props = { initialCustomer: { name: string; phone: string; email: string; street: string; neighborhood: string }; draftOwner?: string; isCustomer?: boolean; paymentConfig?: PaymentConfig; pixUnavailable?: boolean; carrierShippingAvailable?: boolean };
 const money = (cents: number) => new Intl.NumberFormat("pt-BR", { currency: "BRL", style: "currency" }).format(cents / 100);
 const fieldClass = "checkout-field h-13 w-full min-w-0 rounded-xl border border-line bg-white px-4 text-base font-medium text-ink outline-none transition hover:border-ink/25 focus:border-brand focus:ring-4 focus:ring-brand/10 disabled:cursor-not-allowed";
 const panelClass = "min-w-0 overflow-hidden rounded-2xl border border-line bg-white p-4 shadow-[0_8px_30px_-20px_rgba(17,24,39,0.18)] sm:p-6 2xl:p-7";
 
-export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer = false, paymentConfig = null, carrierShippingAvailable = false }: Props) {
+export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer = false, paymentConfig = null, pixUnavailable = false, carrierShippingAvailable = false }: Props) {
   const { clearCart, hydrated, items, itemCount, subtotalCents } = useCart();
   const needsPrescription = items.some(item => item.prescriptionType === "ANTIMICROBIAL");
   const { draft, setDraft, ready, clearDraft } = useCheckoutSession({
@@ -52,6 +52,8 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
   const [shippingQuoteRevision, setShippingQuoteRevision] = useState(0);
   const [privacyConsent, setPrivacyConsent] = useState(true);
   const [error, setError] = useState("");
+  const [rejectedEmail, setRejectedEmail] = useState("");
+  const [emailTouched, setEmailTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [prescription, setPrescription] = useState<CheckoutPrescription | null>(null);
   const [order, setOrder] = useState<Result | null>(null);
@@ -99,7 +101,7 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
   const selectedMethod = paymentSelection?.owner === draftOwner ? paymentSelection.method : null;
   const method = pickupRequiresConfirmation ? selectedMethod === "manual-card" ? "manual-card" : "cash" : (selectedMethod === "cash" && !local)
     || (selectedMethod === "manual-card" && (!local || paymentConfig))
-    || (selectedMethod === "card" && !paymentConfig) ? null : selectedMethod;
+    || (selectedMethod === "pix" && pixUnavailable) || (selectedMethod === "card" && !paymentConfig) ? null : selectedMethod;
   const online = Boolean(!pickupRequiresConfirmation && paymentConfig && method && method !== "cash");
   const activeOnlineOrder = pickupRequiresConfirmation ? null : onlineOrder;
   const paymentMethod = online ? "ONLINE" : method === "cash" ? "CASH" : method === "manual-card" ? "CARD_ON_DELIVERY" : "PIX";
@@ -107,7 +109,11 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
   const deliveryKnown = fulfillmentMethod === "PICKUP" || Boolean(shippingSelection) || isLocalDeliveryAddress(address);
   const fee = fulfillmentMethod === "PICKUP" ? 0 : shippingCustomerPrice(shippingSelection);
   const total = subtotalCents - discountCents - pixDiscount + fee;
-  const contactReady = !checkoutStepError(0, effectiveDraft) && (!online || Boolean(customer.email.trim()));
+  const emailRejected = online && Boolean(rejectedEmail) && rejectedEmail === customer.email.trim().toLowerCase();
+  const emailError = emailRejected ? "O pagamento foi recusado com este e-mail. Corrija o endereço ou informe outro."
+    : checkoutEmailError(customer.email, online);
+  const showEmailError = Boolean(emailError && (emailTouched || emailRejected));
+  const contactReady = !checkoutStepError(0, effectiveDraft) && !emailError;
   const deliveryReady = !checkoutStepError(1, { ...effectiveDraft, shippingSelection });
   const carrierDestination = normalizePostalCode(address.postalCode).length === 8 && !isLocalDeliveryAddress(address);
   const shippingStatus = !carrierDestination ? "Informe o CEP" : requiresShippingSupport ? "Atendimento" : !carrierShippingAvailable ? "Indisponível" : "Selecione o frete";
@@ -125,7 +131,18 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
     forgetActivePayment(); setError("");
     clearDraft();
   }
-  function resetPayment() {
+  function focusEmail() {
+    setEmailTouched(true);
+    requestAnimationFrame(() => document.getElementById("checkout-email")?.focus());
+  }
+  function resetPayment(invalidEmail?: string) {
+    // The previous attachment and its submission key belong to the closed order.
+    setPrescription(null);
+    setError(needsPrescription ? "Para uma nova tentativa, anexe a receita novamente. O envio anterior pertence ao pedido encerrado." : "");
+    if (invalidEmail !== undefined) {
+      setRejectedEmail(invalidEmail.trim().toLowerCase());
+      focusEmail();
+    }
     setOnlineOrder(null); setInitialPayment(null); requestAttempt.current = null;
     try { sessionStorage.removeItem(resumeKey); sessionStorage.removeItem(`wimifarma-checkout-attempt:${draftOwner}`); } catch { /* Optional persistence. */ }
   }
@@ -135,19 +152,24 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
       const message = "Escolha uma forma de pagamento para continuar.";
       setError(message); throw new Error(message);
     }
+    if (emailError) {
+      focusEmail();
+      setError(emailError);
+      throw new Error(emailError);
+    }
     if (needsPrescription && (!isCustomer || !prescriptionAttachment)) {
       const message = "Entre na sua conta e envie a receita do antimicrobiano antes de concluir.";
       setError(message); throw new Error(message);
     }
     const carrierBlocked = fulfillmentMethod === "DELIVERY" && carrierDestination && !shippingSelection && (!carrierShippingAvailable || requiresShippingSupport);
     const invalid = checkoutStepError(0, effectiveDraft) || (carrierBlocked ? requiresShippingSupport ? "Este carrinho precisa de atendimento farmacêutico. Escolha retirada ou fale com a equipe." : "A entrega por transportadora está indisponível. Escolha retirada ou fale com a equipe." : checkoutStepError(1, { ...effectiveDraft, shippingSelection }));
-    if (invalid || (online && !customer.email.trim()) || !privacyConsent) {
-      const message = invalid || (online && !customer.email.trim() ? "Informe seu e-mail para receber a confirmação do pagamento." : "Revise os dados e confirme a política de privacidade.");
+    if (invalid || !privacyConsent) {
+      const message = invalid || "Revise os dados e confirme a política de privacidade.";
       setError(message); throw new Error(message);
     }
     sending.current = true; setSubmitting(true); setError("");
     try {
-      const body = { address: fulfillmentMethod === "DELIVERY" ? address : undefined, customer, fulfillmentMethod,
+      const body = { address: fulfillmentMethod === "DELIVERY" ? address : undefined, customer: { ...customer, email: customer.email.trim() }, fulfillmentMethod,
         ...(prescriptionAttachment ? { prescriptionUploadId: prescriptionAttachment.id } : {}),
         items: items.map(item => ({ productId: item.id, quantity: item.quantity, expectedUnitPriceCents: item.unitPriceCents })), notes, paymentMethod, privacyConsent,
         storeCreditRedeemCents: storeCreditDiscountCents, cashbackRedeemCents: cashbackDiscountCents, wimicoinsRedeemPoints: wimicoinsDiscountCents, shippingToken: fulfillmentMethod === "DELIVERY" ? shippingSelection?.token : undefined,
@@ -202,7 +224,17 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
         <fieldset disabled={Boolean(activeOnlineOrder) || submitting} className="mt-5 grid min-w-0 gap-4 disabled:opacity-70">
           <Field label="Nome completo" autoComplete="name" maxLength={120} required value={customer.name} onChange={event => setDraft(current => ({ ...current, customer: { ...current.customer, name: event.target.value } }))} />
           <Field label="WhatsApp / telefone" autoComplete="tel" inputMode="tel" maxLength={20} required placeholder="+55 (44) 99999-9999" value={customer.phone} onChange={event => setDraft(current => ({ ...current, customer: { ...current.customer, phone: event.target.value } }))} />
-          <Field label={online ? "E-mail" : "E-mail (opcional)"} autoComplete="email" type="email" maxLength={160} required={online} value={customer.email} onChange={event => setDraft(current => ({ ...current, customer: { ...current.customer, email: event.target.value } }))} />
+          <div className="grid gap-1.5">
+            <Field id="checkout-email" label={online ? "E-mail" : "E-mail (opcional)"} autoComplete="email" type="email"
+              maxLength={160} required={online} value={customer.email} autoCapitalize="none" spellCheck={false}
+              aria-invalid={showEmailError} aria-describedby={showEmailError ? "checkout-email-error" : undefined}
+              onBlur={() => setEmailTouched(true)} onChange={event => {
+                const email = event.target.value;
+                if (error === emailError) setError("");
+                setDraft(current => ({ ...current, customer: { ...current.customer, email } }));
+              }} />
+            {showEmailError && <p id="checkout-email-error" role="alert" className="text-sm font-semibold text-brand">{emailError}</p>}
+          </div>
           <label className="grid gap-2 text-sm font-semibold text-ink">Observação (opcional)<textarea className={`${fieldClass} h-20 resize-y py-3`} maxLength={500} value={notes} placeholder="Referência para entrega ou troco" onChange={event => setDraft(current => ({ ...current, notes: event.target.value }))} /></label>
         </fieldset>
         {!activeOnlineOrder && <details className="mt-6 rounded-xl border border-line bg-surface-subtle/60 p-4">
@@ -223,8 +255,11 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
         <PanelTitle number="3" Icon={CreditCard} title="Pagamento" description="Confira o total e finalize com segurança." />
         {needsPrescription && !activeOnlineOrder && <div className="mt-4"><CheckoutPrescriptionUpload key={prescriptionScope} customer={isCustomer} scope={prescriptionScope} items={items.map(item => ({ productId: item.id, quantity: item.quantity }))} attachment={prescriptionAttachment} disabled={submitting} onUpload={setPrescription} /></div>}
         {activeOnlineOrder ? <><OnlinePayment embedded orderId={activeOnlineOrder} initialData={initialPayment} initialMethod={draft.onlineMethod ?? "pix"} onPaid={finishPayment} onTerminal={forgetActivePayment} onReview={resetPayment} />{error && <p className="mt-4 rounded-lg bg-brand-soft p-3 text-sm text-brand" role="alert">{error}</p>}</> : <>
-          <fieldset className="mt-5 grid grid-cols-2 gap-2" disabled={submitting}><legend className="sr-only">Forma de pagamento</legend>{!pickupRequiresConfirmation && <PaymentChoice selected={method === "pix"} onSelect={() => selectPayment("pix")} label="Pix" detail={`${PIX_DISCOUNT_PERCENT}% de desconto`} Icon={QrCode} />}<PaymentChoice selected={method === "card" || method === "manual-card"} onSelect={() => selectPayment(!pickupRequiresConfirmation && paymentConfig ? "card" : "manual-card")} label={pickupRequiresConfirmation ? "Maquininha na retirada" : "Cartão"} detail={!pickupRequiresConfirmation && paymentConfig ? "Até 3x sem juros" : "Na maquininha"} Icon={CreditCard} disabled={!paymentConfig && !local} />{local && <div className="col-span-2"><PaymentChoice selected={method === "cash"} onSelect={() => selectPayment("cash")} label={fulfillmentMethod === "PICKUP" ? "Dinheiro na retirada" : "Dinheiro na entrega local"} detail="Pague ao receber" Icon={Banknote} /></div>}</fieldset>
-          <p className="mt-3 text-xs leading-5 text-muted">{pickupRequiresConfirmation ? "Solicitação de retirada. A farmácia confirma a disponibilidade antes de você pagar. Aguarde a confirmação antes de ir à loja." : !method ? "Escolha como deseja pagar. No Pix, você recebe 3% de desconto nos produtos." : method === "cash" ? "Apenas retirada ou entrega local em Ivaté e Douradina. Informe o troco nas observações." : method === "manual-card" ? "Pague na maquininha ao receber ou retirar." : !paymentConfig ? "A farmácia enviará os dados do Pix após confirmar o pedido." : method === "pix" ? "QR Code e copia e cola aqui na tela. Você terá 2 horas para pagar." : "Até 3x sem juros. Acima de 3x, juros e total calculados pelo Mercado Pago."}</p>
+          {pixUnavailable && !pickupRequiresConfirmation && <p role="alert" className="mt-4 text-sm font-semibold text-brand">
+            Pix temporariamente indisponível. <button type="button" className="underline" onClick={() => window.location.reload()}>Atualizar e tentar novamente</button>
+          </p>}
+          <fieldset className="mt-5 grid grid-cols-2 gap-2" disabled={submitting}><legend className="sr-only">Forma de pagamento</legend>{!pickupRequiresConfirmation && !pixUnavailable && <PaymentChoice selected={method === "pix"} onSelect={() => selectPayment("pix")} label="Pix" detail={`${PIX_DISCOUNT_PERCENT}% de desconto`} Icon={QrCode} />}<PaymentChoice selected={method === "card" || method === "manual-card"} onSelect={() => selectPayment(!pickupRequiresConfirmation && paymentConfig ? "card" : "manual-card")} label={pickupRequiresConfirmation ? "Maquininha na retirada" : "Cartão"} detail={!pickupRequiresConfirmation && paymentConfig ? "Até 3x sem juros" : "Na maquininha"} Icon={CreditCard} disabled={!paymentConfig && !local} />{local && <div className="col-span-2"><PaymentChoice selected={method === "cash"} onSelect={() => selectPayment("cash")} label={fulfillmentMethod === "PICKUP" ? "Dinheiro na retirada" : "Dinheiro na entrega local"} detail="Pague ao receber" Icon={Banknote} /></div>}</fieldset>
+          <p className="mt-3 text-xs leading-5 text-muted">{pickupRequiresConfirmation ? "Solicitação de retirada. A farmácia confirma a disponibilidade antes de você pagar. Aguarde a confirmação antes de ir à loja." : !method ? pixUnavailable ? "Escolha outra forma de pagamento ou tente novamente." : "Escolha como deseja pagar. No Pix, você recebe 3% de desconto nos produtos." : method === "cash" ? "Apenas retirada ou entrega local em Ivaté e Douradina. Informe o troco nas observações." : method === "manual-card" ? "Pague na maquininha ao receber ou retirar." : !paymentConfig ? "A farmácia enviará os dados do Pix após confirmar o pedido." : method === "pix" ? "QR Code e copia e cola aqui na tela. Você terá 2 horas para pagar." : "Até 3x sem juros. Acima de 3x, juros e total calculados pelo Mercado Pago."}</p>
           {pixDiscount > 0 && <p className="mt-3 rounded-xl bg-emerald-50 px-3.5 py-3 text-xs leading-5 text-emerald-900"><strong>Você economiza {money(pixDiscount)} no Pix.</strong> Os {PIX_DISCOUNT_PERCENT}% são calculados nos produtos após cashback, WimiCoins e crédito de compra. Frete sem desconto.</p>}
           {method === "card" && paymentConfig?.brands.length ? <div className="mt-4 flex flex-wrap items-center gap-2" aria-label="Bandeiras disponíveis no Mercado Pago">{paymentConfig.brands.map(brand => <span key={brand.id} className="grid h-7 min-w-10 place-items-center rounded border border-line px-1.5">{brand.image ? <Image unoptimized src={brand.image} alt={brand.name} width={36} height={20} className="h-5 w-auto max-w-12 object-contain" /> : <span className="text-[10px] font-semibold">{brand.name}</span>}</span>)}</div> : null}
           {isCustomer && !pickupRequiresConfirmation && <fieldset disabled={submitting} key={draftOwner}><CheckoutWimiCoins capPoints={wimicoinsCapPoints} selectedPoints={wimicoinsRedeemPoints} onSelect={setWimicoinsRedeemPoints} /><CheckoutCashback subtotalCents={subtotalCents} selectedCents={cashbackDiscountCents} onSelect={setCashbackRedeemCents} /><CheckoutStoreCredit capCents={storeCreditCapCents} selectedCents={storeCreditDiscountCents} onSelect={setStoreCreditRedeemCents} /></fieldset>}
