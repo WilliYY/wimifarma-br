@@ -24,7 +24,7 @@ export function readCartIdentity(token: string | undefined, secret: string, now 
 export const cartEventKey = (id: string, now = Date.now()) => `cart:${id}:${Math.floor(now / 600_000)}`;
 export const commerceMoney = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 const safeText = (text: string) => text.replace(/[\r\n\t*_~`\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
-export function formatCommerceItems(items: { name: string; quantity: number; unitPriceCents?: number; totalCents?: number; ean?: string | null; inventorySource?: string; supplierCode?: string | null }[], includeProcurement = false) {
+export function formatCommerceItems(items: { name: string; quantity: number; unitPriceCents?: number; totalCents?: number; ean?: string | null; inventorySource?: string; supplierCode?: string | null; checkSupply?: boolean }[], includeProcurement = false) {
   return items.slice(0, 10).map(item => {
     const details: string[] = [];
     if (includeProcurement) {
@@ -33,6 +33,7 @@ export function formatCommerceItems(items: { name: string; quantity: number; uni
       if (ean) details.push(`EAN: ${ean}`);
       if (item.inventorySource === "PHARMACY") details.push("Estoque próprio");
       else if (item.inventorySource === "DISTRIBUTOR" && supplier) details.push(`Fornecedor: ${supplier}`);
+      if (item.inventorySource === "DISTRIBUTOR" && item.checkSupply) details.push("Conferir saldo e custo");
     }
     return `${item.quantity} × ${safeText(item.name)}${details.length ? ` · ${details.join(" · ")}` : ""}${item.unitPriceCents !== undefined && item.totalCents !== undefined ? ` · un. ${commerceMoney(item.unitPriceCents)} · total ${commerceMoney(item.totalCents)}` : ""}`;
   }).join("\n") + (items.length > 10 ? `\nMais ${items.length - 10} itens no painel.` : "");
@@ -44,6 +45,8 @@ export function formatCommerceOrder(type: "order" | "payment", order: { id: stri
     ? "Solicitação de retirada. Confira a disponibilidade e o valor antes de confirmar ao cliente."
     : "Novo pedido recebido — não confirma pagamento";
   const summary: string[] = [];
+  const checks = order.items.filter(item => item.inventorySource === "DISTRIBUTOR" && item.checkSupply).length;
+  if (type === "order" && checks) summary.push(`Conferir disponibilidade na distribuidora antes de avisar o cliente (${checks} ${checks === 1 ? "item" : "itens"}).`);
   if (order.subtotalCents !== undefined && order.deliveryFeeCents !== undefined) {
     summary.push(`Subtotal: ${commerceMoney(order.subtotalCents)}`, `Frete: ${commerceMoney(order.deliveryFeeCents)}`);
     const discount = order.subtotalCents + order.deliveryFeeCents - order.totalCents;

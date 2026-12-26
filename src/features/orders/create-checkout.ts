@@ -35,7 +35,7 @@ const orderResultSelect = {
   number: true, paymentMethod: true, paymentStatus: true, status: true, totalCents: true,
 } satisfies Prisma.OrderSelect;
 
-export async function createCheckout(tx: Prisma.TransactionClient, input: CheckoutRequest, sessionCustomerId?: string, isAdmin = false) {
+export async function createCheckout(tx: Prisma.TransactionClient, input: CheckoutRequest, sessionCustomerId?: string, isAdmin = false, cartSession?: string | null) {
   const coins = input.wimicoinsRedeemPoints ?? 0;
   const credit = input.storeCreditRedeemCents ?? 0;
   const connections = input.paymentMethod === "ONLINE" ? await checkoutPaymentConnections(tx, isAdmin) : null;
@@ -210,8 +210,22 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
     await tx.auditLog.create({ data: { action: "CASHBACK_REDEMPTION_RESERVED", entity: "Order", entityId: order.id, metadata: { customerId: customer?.id, amountCents: redeem } } });
   }
   if (coins > 0 && customer) await reserveWimicoins(tx, { customerId: customer.id, orderId: order.id, number: order.number, points: coins });
-  await queueCommerceOrder(tx, "order", { ...order, items: items.map(item => ({ name: item.productName, quantity: item.quantity, unitPriceCents: item.unitPriceCents, totalCents: item.totalCents,
-    ean: products.find(product => product.id === item.productId)?.ean, inventorySource: item.inventorySource, supplierCode: item.supplierCode })) }, isTest);
+  // A replay returns the existing order above and cannot consume a later cart alert.
+  if (cartSession && !isTest) {
+    await tx.miaubyEvent.updateMany({
+      where: { type: "cart", sessionId: cartSession, status: { in: ["PENDING", "PROCESSING"] }, createdAt: { lte: order.createdAt } },
+      data: { status: "FAILED", leaseExpiresAt: null, locationAlertGrant: null, lastError: "Carrinho convertido em pedido." },
+    });
+  }
+  await queueCommerceOrder(tx, "order", { ...order, items: items.map(item => {
+    const product = products.find(product => product.id === item.productId);
+    const offer = product?.supplierOffers?.find(row => row.id === item.supplierOfferId);
+    const checkSupply = item.inventorySource === "DISTRIBUTOR" &&
+      (!offer || !offer.available || new Date(offer.validUntil).getTime() <= now || offer.stockQuantity === null ||
+        Math.min(offer.allocationQuantity, offer.stockQuantity) - offer.reservedQuantity - offer.committedQuantity < item.quantity);
+    return { name: item.productName, quantity: item.quantity, unitPriceCents: item.unitPriceCents, totalCents: item.totalCents,
+      ean: product?.ean, inventorySource: item.inventorySource, supplierCode: item.supplierCode, checkSupply };
+  }) }, isTest);
   if (!isTest) await queueOrderReceivedEmail(tx, order, products);
   return tx.order.findUniqueOrThrow({ where: { id: order.id }, select: orderResultSelect });
 }

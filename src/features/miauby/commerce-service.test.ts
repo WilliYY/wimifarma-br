@@ -159,6 +159,16 @@ test("provider acceptance stores message identity without requiring delivery pro
   await f.processEvents(send); await f.processEvents(send);
   assert.equal(calls, 1); assert.equal(f.events[0].status, "SENT"); assert.equal(f.events[0].messageId, "synthetic-message"); assert.ok(f.events[0].sentAt); assert.equal(f.events[0].leaseExpiresAt, null);
 });
+test("a blocked send cannot revive the cart canceled during checkout", async () => {
+  const f = await fixture(enabled, [{ type: "cart" }]);
+  await f.processEvents(async event => {
+    f.events[0].status = "FAILED";
+    return blocked(event.id);
+  });
+  assert.equal(f.events[0].status, "FAILED");
+  assert.equal(f.events[0].attempts, 1);
+});
+
 test("blocked retryable transport backs off and stops after fifth attempt", async () => {
   const f = await fixture(enabled, [{}]); let calls = 0;
   const send = async (event: { id: string }) => { calls++; return blocked(event.id); };

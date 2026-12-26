@@ -7,6 +7,7 @@ import { readPaymentView, type PaymentView } from "@/features/payments/client-re
 import { cartIdentity } from "@/features/orders/cart-identity";
 import { useCart } from "./cart-provider";
 import { PaymentCardForm } from "./payment-card-form";
+import { clearSessionPointers, paymentTerminal, sessionBelongsTo } from "./checkout-links";
 
 export type { PaymentView } from "@/features/payments/client-recovery";
 const currency = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
@@ -19,11 +20,12 @@ export function OnlinePayment({ orderId, embedded = false, initialData = null, i
   const terminalCallback = useRef(onTerminal);
   useEffect(() => { paidCallback.current = onPaid; }, [onPaid]);
   useEffect(() => { terminalCallback.current = onTerminal; }, [onTerminal]);
-  const inflight = useRef(false); const { items, hydrated, clearCart } = useCart();
+  const inflight = useRef(false); const { items, hydrated, clearCart, resolvePayment, settleCheckout, paymentOwner } = useCart();
   const request = useCallback(async (body?: unknown) => {
     if (!body) { const payment = await readPaymentView(orderId); setData(payment); return payment; }
     const response = await fetch(`/api/pagamentos/${orderId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Não foi possível consultar o pagamento.");
+    if (payload?.data?.orderId !== orderId) throw new Error("Não foi possível confirmar este pagamento. Consulte novamente.");
     setData(payload.data); return payload.data as PaymentView;
   }, [orderId]);
   useEffect(() => { void request().catch(e => setError(e.message)); }, [request]);
@@ -34,26 +36,35 @@ export function OnlinePayment({ orderId, embedded = false, initialData = null, i
     setNow(Date.now()); const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [data?.pixExpiresAt, data?.status]);
-  useEffect(() => { if (data?.status === "PAID") paidCallback.current?.(); }, [data?.status]);
+  useEffect(() => { if (data?.orderId === orderId && data.status === "PAID") paidCallback.current?.(); }, [data?.status, data?.orderId, orderId]);
   useEffect(() => {
-    if (!data || !["PAID", "FAILED", "CANCELED", "REFUNDED", "PARTIALLY_REFUNDED", "DISPUTED"].includes(data.status)) return;
+    if (!data || data.orderId !== orderId || !paymentTerminal(data.status)) return;
+    if (sessionBelongsTo(orderId, paymentOwner)) clearSessionPointers(orderId);
     terminalCallback.current?.();
-    try { const pointer = `wimifarma-payment-attempt:${orderId}`; const key = sessionStorage.getItem(pointer); if (key) sessionStorage.removeItem(key); sessionStorage.removeItem(pointer); } catch { /* Armazenamento opcional. */ }
-  }, [data, orderId]);
+  }, [data, orderId, paymentOwner]);
   useEffect(() => {
     if (!data || !["PENDING", "UNKNOWN", "SUBMITTING"].includes(data.status)) return;
     const timer = setInterval(() => { if (document.visibilityState === "visible") void request({ action: "refresh" }).catch(() => setError("A confirmação está demorando. Aguarde ou consulte novamente.")); }, 30_000);
     return () => clearInterval(timer);
   }, [data, request]);
   useEffect(() => {
-    if (data?.status !== "PAID" || !hydrated) return;
+    if (!hydrated || data?.orderId !== orderId || !paymentTerminal(data.status)) return;
+    const settled = resolvePayment?.(orderId, data.status);
+    if (!sessionBelongsTo(orderId, paymentOwner)) return;
     try {
       const key = `wimifarma-payment-cart:${orderId}`;
-      if (sessionStorage.getItem(key) === cartIdentity(items)) clearCart();
+      const revisionKey = `wimifarma-payment-revision:${orderId}`;
+      const revision = sessionStorage.getItem(revisionKey);
+      if (data.status === "PAID" && !settled) {
+        if (revision) settleCheckout(revision);
+        else if (sessionStorage.getItem(key) === cartIdentity(items)) clearCart();
+      }
       sessionStorage.removeItem(key);
-      window.dispatchEvent(new Event("wimifarma:cashback-updated"));
+      sessionStorage.removeItem(revisionKey);
+      sessionStorage.removeItem(`wimifarma-payment-owner:${orderId}`);
+      if (data.status === "PAID") window.dispatchEvent(new Event("wimifarma:cashback-updated"));
     } catch { /* A confirmação financeira não depende do armazenamento do navegador. */ }
-  }, [data?.status, hydrated, items, orderId, clearCart]);
+  }, [data?.status, data?.orderId, hydrated, items, orderId, clearCart, resolvePayment, settleCheckout, paymentOwner]);
   const send = useCallback(async (body: unknown) => {
     if (inflight.current) return; inflight.current = true; setBusy(true); setError("");
     try { await request(body); }

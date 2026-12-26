@@ -17,6 +17,59 @@ class MemoryStorage implements Storage {
 const product = (id: string, unitPriceCents = 515): CartProduct => ({ id, name: id, slug: id, imageUrl: null, category: null, unitPriceCents, originalPriceCents: null, stock: 999, requiresPrescription: false, isPopularPharmacy: false });
 const add = (store: CartStorage, id: string, quantity = 1) => store.commit({ type: "add", product: product(id), quantity });
 
+test("paid checkout settles once across tabs and preserves later additions", () => {
+  const storage = new MemoryStorage();
+  const first = new CartStorage(storage), second = new CartStorage(storage);
+  const cart = add(first, "paid");
+  const revision = first.checkoutRevision(cart)!;
+  add(second, "extra");
+  add(second, "paid", 2);
+  assert.equal(first.checkoutRevision(cart), null);
+  const remaining = first.settleCheckout(revision);
+  assert.deepEqual(remaining.map(item => [item.id, item.quantity]), [["paid", 2], ["extra", 1]]);
+  assert.deepEqual(second.settleCheckout(revision), remaining);
+  assert.deepEqual(new CartStorage(storage).read(), remaining);
+});
+
+test("payment in a new tab clears the original cart but not a new identical purchase", () => {
+  const storage = new MemoryStorage();
+  const a = new CartStorage(storage), b = new CartStorage(storage);
+  const revision = a.checkoutRevision(add(a, "A"))!;
+  assert.deepEqual(b.settleCheckout(revision), []);
+  assert.deepEqual(a.read(), []);
+  const again = add(a, "A");
+  assert.deepEqual(b.settleCheckout(revision), again);
+  const next = b.checkoutRevision(b.read())!;
+  a.commit({ type: "remove", productId: "A" });
+  add(a, "A");
+  assert.deepEqual(b.settleCheckout(next), again);
+  a.commit({ type: "clear" });
+  add(a, "A");
+  assert.deepEqual(b.settleCheckout(next), again);
+});
+
+test("delayed payment never clears a quantity edited in another tab", () => {
+  const storage = new MemoryStorage(), a = new CartStorage(storage), b = new CartStorage(storage);
+  const revision = a.checkoutRevision(add(a, "A"))!;
+  b.commit({ type: "quantity", productId: "A", quantity: 3 });
+  assert.equal(a.settleCheckout(revision)[0].quantity, 3);
+  assert.equal(a.settleCheckout("bad input")[0].quantity, 3);
+});
+
+test("failed paid write can be retried from persisted cart after quota is restored", () => {
+  const storage = new MemoryStorage(), a = new CartStorage(storage);
+  const revision = a.checkoutRevision(add(a, "A"))!;
+  const original = storage.setItem;
+  storage.setItem = () => { throw new Error("QuotaExceededError"); };
+  assert.deepEqual(a.settleCheckout(revision), []);
+  assert.equal(a.unsavedCheckout, revision);
+  storage.setItem = original;
+  const b = new CartStorage(storage);
+  assert.equal(b.read().length, 1);
+  assert.deepEqual(b.settleCheckout(revision), []);
+  assert.deepEqual(new CartStorage(storage).read(), []);
+});
+
 test("overlapping writes with identical clocks preserve both products and survive a new reader", () => {
   const storage = new MemoryStorage(); const a = new CartStorage(storage), b = new CartStorage(storage);
   a.read(); b.read(); storage.pending = [];

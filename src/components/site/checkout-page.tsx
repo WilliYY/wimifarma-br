@@ -24,6 +24,7 @@ import { OnlinePayment, type PaymentView } from "./online-payment";
 import { requiresPharmacyShippingSupport } from "@/features/shipping/eligibility";
 import { allocateOrderBenefits } from "@/features/orders/benefits";
 import { cartIdentity } from "@/features/orders/cart-identity";
+import { checkoutAttempt, clearSessionPointers, forgetAttempt, linkPayment, paymentLink, sessionBelongsTo, withCheckoutLock } from "./checkout-links";
 import { PIX_DISCOUNT_PERCENT, pixDiscountCents } from "@/features/payments/pix-discount";
 
 type PaymentConfig = { publicKey: string; environment: string; brands: { id: string; name: string; image: string | null }[] } | null;
@@ -35,7 +36,7 @@ const fieldClass = "checkout-field h-13 w-full min-w-0 rounded-xl border border-
 const panelClass = "min-w-0 overflow-hidden rounded-2xl border border-line bg-white p-4 shadow-[0_8px_30px_-20px_rgba(17,24,39,0.18)] sm:p-6 2xl:p-7";
 
 export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer = false, paymentConfig = null, pixUnavailable = false, carrierShippingAvailable = false }: Props) {
-  const { clearCart, hydrated, items, itemCount, subtotalCents } = useCart();
+  const { checkoutRevision, settleCheckout, paymentOwner, pendingPayment, hydrated, items, itemCount, subtotalCents } = useCart();
   const needsPrescription = items.some(item => item.prescriptionType === "ANTIMICROBIAL");
   const { draft, setDraft, ready, clearDraft } = useCheckoutSession({
     customer: { name: initialCustomer.name, phone: initialCustomer.phone, email: initialCustomer.email },
@@ -64,7 +65,7 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
   const [cashbackRedeemCents, setCashbackRedeemCents] = useState(0);
   const [wimicoinsRedeemPoints, setWimicoinsRedeemPoints] = useState(0);
   const sending = useRef(false);
-  const requestAttempt = useRef<{ signature: string; id: string } | null>(null);
+  const requestAttempt = useRef<{ signature: string; id: string; revision: string } | null>(null);
   const cartKey = cartIdentity(items);
   const prescriptionScope = `${draftOwner}:${cartKey}`;
   const prescriptionAttachment = needsPrescription && prescription?.scope === prescriptionScope ? prescription : null;
@@ -89,8 +90,28 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
     setStoreCreditRedeemCents(0); setWimicoinsRedeemPoints(0); setSelectedScope(discountScope);
   }, [discountScope]);
   useEffect(() => {
-    try { const value = sessionStorage.getItem(resumeKey); if (value && /^[a-zA-Z0-9_-]{1,80}$/.test(value)) setOnlineOrder(value); } catch { /* Cookie authorization still permits the payment URL. */ }
-  }, [resumeKey]);
+    if (!hydrated || submitting || onlineOrder) return;
+    try {
+      const value = sessionStorage.getItem(resumeKey);
+      if (!value || !/^[a-zA-Z0-9_-]{1,80}$/.test(value)) return;
+      const expected = sessionStorage.getItem(`wimifarma-payment-revision:${value}`);
+      const ownerKey = `wimifarma-payment-owner:${value}`;
+      if (!expected && !sessionStorage.getItem(ownerKey) &&
+          sessionStorage.getItem(`wimifarma-payment-attempt:${value}`) === `wimifarma-checkout-attempt:${draftOwner}`) {
+        sessionStorage.setItem(ownerKey, paymentOwner);
+      }
+      if (!sessionBelongsTo(value, paymentOwner)) return;
+      const current = paymentLink(paymentOwner);
+      if (expected && (expected !== checkoutRevision(items) || (current && current.orderId !== value))) {
+        clearSessionPointers(value);
+        return;
+      }
+      setOnlineOrder(value);
+    } catch { /* Cookie authorization still permits the payment URL. */ }
+  }, [resumeKey, draftOwner, paymentOwner, items, checkoutRevision, hydrated, submitting, onlineOrder]);
+  useEffect(() => {
+    if (pendingPayment && !submitting && !onlineOrder) setOnlineOrder(pendingPayment);
+  }, [pendingPayment, submitting, onlineOrder]);
   useEffect(() => {
     if (previousCart.current !== cartKey) { previousCart.current = cartKey; setDraft(current => ({ ...current, shippingSelection: undefined })); }
   }, [cartKey, setDraft]);
@@ -125,10 +146,12 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
     setError(""); setDraft(current => ({ ...current, onlineMethod: value === "card" ? "card" : "pix", paymentMethod: value === "cash" ? "CASH" : value === "manual-card" ? "CARD_ON_DELIVERY" : paymentConfig ? "ONLINE" : "PIX" }));
   }
   function forgetActivePayment() {
-    try { sessionStorage.removeItem(resumeKey); } catch { /* Optional persistence. */ }
+    try {
+      if (sessionStorage.getItem(resumeKey) === onlineOrder) sessionStorage.removeItem(resumeKey);
+    } catch { /* Optional persistence. */ }
   }
   function finishPayment() {
-    forgetActivePayment(); setError("");
+    setError("");
     clearDraft();
   }
   function focusEmail() {
@@ -177,16 +200,39 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
       const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
       const signature = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2, "0")).join("");
       const storageKey = `wimifarma-checkout-attempt:${draftOwner}`;
-      try { const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "null"); if (saved?.signature === signature && typeof saved.id === "string") requestAttempt.current = saved; } catch { /* In-memory attempt remains idempotent. */ }
-      if (requestAttempt.current?.signature !== signature) requestAttempt.current = { signature, id: prescriptionAttachment?.submissionId ?? crypto.randomUUID() };
-      try { sessionStorage.setItem(storageKey, JSON.stringify(requestAttempt.current)); } catch { /* Optional persistence. */ }
-      const response = await fetch("/api/pedidos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, checkoutRequestId: requestAttempt.current.id }) });
-      const payload = await response.json().catch(() => null);
-      if (response.status === 409 && body.shippingToken) { setDraft(current => ({ ...current, shippingSelection: undefined })); setShippingQuoteRevision(current => current + 1); }
-      if (!response.ok || typeof payload?.data?.id !== "string" || typeof payload.data.number !== "string" || !Number.isSafeInteger(payload.data.totalCents)) throw new Error(payload?.error || "Não foi possível confirmar o envio. Consulte a equipe antes de repetir.");
-      const result = payload.data as Result;
+      const result = await withCheckoutLock(paymentOwner, async () => {
+        const revision = checkoutRevision(items);
+        if (!revision) throw new Error("A cesta mudou em outra aba. Confira os itens antes de continuar.");
+        const pending = paymentLink(paymentOwner);
+        if (pending?.revision === revision) {
+          setOnlineOrder(pending.orderId);
+          return null;
+        }
+        const last = requestAttempt.current;
+        const retryId = last?.signature === signature && last.revision === revision ? last.id : undefined;
+        const attempt = checkoutAttempt(paymentOwner, revision, signature, storageKey, prescriptionAttachment?.submissionId ?? retryId);
+        requestAttempt.current = attempt;
+        try { sessionStorage.setItem(storageKey, JSON.stringify(attempt)); } catch { /* In-memory fallback. */ }
+        const response = await fetch("/api/pedidos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, checkoutRequestId: attempt.id }) });
+        const payload = await response.json().catch(() => null);
+        if (response.status === 409 && body.shippingToken) { setDraft(current => ({ ...current, shippingSelection: undefined })); setShippingQuoteRevision(current => current + 1); }
+        if (!response.ok || typeof payload?.data?.id !== "string" || typeof payload.data.number !== "string" || !Number.isSafeInteger(payload.data.totalCents)) throw new Error(payload?.error || "Não foi possível confirmar o envio. Consulte a equipe antes de repetir.");
+        const created = payload.data as Result;
+        if (created.paymentMethod === "ONLINE") {
+          linkPayment(paymentOwner, revision, created.id);
+          try {
+            sessionStorage.setItem(resumeKey, created.id);
+            sessionStorage.setItem(`wimifarma-payment-owner:${created.id}`, paymentOwner);
+            sessionStorage.setItem(`wimifarma-payment-cart:${created.id}`, cartKey);
+            sessionStorage.setItem(`wimifarma-payment-revision:${created.id}`, revision);
+            sessionStorage.setItem(`wimifarma-payment-attempt:${created.id}`, storageKey);
+          } catch { /* The secure cookie still authorizes the payment URL. */ }
+        } else settleCheckout(revision);
+        forgetAttempt(paymentOwner, attempt.id);
+        return created;
+      });
+      if (!result) return;
       if (result.paymentMethod === "ONLINE") {
-        try { sessionStorage.setItem(resumeKey, result.id); sessionStorage.setItem(`wimifarma-payment-cart:${result.id}`, cartKey); sessionStorage.setItem(`wimifarma-payment-attempt:${result.id}`, storageKey); } catch { /* Secure cookie authorizes the payment page. */ }
         try {
           if (method === "card") return;
           const payment = await fetch(`/api/pagamentos/${result.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ method: "pix", email: customer.email.trim() }) });
@@ -198,7 +244,7 @@ export function CheckoutPage({ initialCustomer, draftOwner = "guest", isCustomer
       }
       setOrder(result); requestAttempt.current = null;
       try { sessionStorage.removeItem(storageKey); } catch { /* Optional persistence. */ }
-      window.dispatchEvent(new Event("wimifarma:cashback-updated")); window.dispatchEvent(new Event("wimifarma:club-updated")); clearDraft(); clearCart();
+      window.dispatchEvent(new Event("wimifarma:cashback-updated")); window.dispatchEvent(new Event("wimifarma:club-updated")); clearDraft();
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Não foi possível enviar o pedido."); throw caught; }
     finally { sending.current = false; setSubmitting(false); }
   }

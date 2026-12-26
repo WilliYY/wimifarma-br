@@ -1,5 +1,13 @@
 # 12 - Carrinho, Checkout e Pedidos
 
+## Retomada e baixa após pagamento em 26/12/2026
+
+O navegador guarda por até 24 horas o vínculo entre a tentativa, as operações da cesta e o perfil. A mesma tentativa reaproveita a chave de idempotência em repetições e após perda da resposta. Quando disponível, a trava entre abas coordena o envio. Uma cesta com pagamento em andamento retoma a página desse pagamento.
+
+Ao voltar à loja, recuperar o foco ou voltar à rede, a loja pode consultar o estado do pagamento. A consulta periódica em página visível também cobre a confirmação tardia. A rota de leitura com `?cart=1` mantém a autorização do pagamento e devolve somente o identificador e o estado necessários à cesta. O navegador não aprova pagamentos.
+
+A baixa exige confirmação e confere a versão de cada linha. Adições posteriores, inclusive de um produto novamente adicionado, são preservadas. Falha de rede, armazenamento indisponível e troca de perfil não autorizam apagar a cesta inteira. Uma compra antiga sem vínculo no navegador não pode ser conciliada por mera coincidência de produtos.
+
 Apresentação compacta no celular, conta logada e Pix por seleção explícita: [98](98-compra-mobile-e-referencia-de-caixa.md). Não altera contratos de pedido, gateway ou dispensação.
 
 Atualização de 22/10/2026: preço público e carrinho sem antecipar Pix. Checkout inicia sem meio de pagamento selecionado e mostra os 3% somente após escolha explícita de Pix; cartão/dinheiro removem a redução. Arte promocional e pagamentos já criados preservados. Contrato em [83](83-desconto-pix.md).

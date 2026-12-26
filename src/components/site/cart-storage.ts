@@ -98,6 +98,8 @@ export class CartStorage {
   private revision: string | null = null;
   private snapshot: CartItem[] = [];
   private acceptedReviews = new Set<string>();
+  private lastWriteSaved = true;
+  unsavedCheckout: string | null = null;
 
   constructor(private storage: Storage, private onStorageError: () => void = () => {}) {}
 
@@ -192,6 +194,47 @@ export class CartStorage {
     return this.snapshot;
   }
 
+  checkoutRevision(source: CartItem[]): string | null {
+    return this.read() === source ? this.revision : null;
+  }
+
+  /** Apply a paid checkout only to the journal it came from. A later add survives,
+   * including a second unit of the same SKU. Never guess after a remove/re-add,
+   * an explicit quantity edit, a concurrent review or a different baseline. */
+  settleCheckout(revision: string): CartItem[] {
+    const source = this.read();
+    if (!source.length) return source;
+    const apply = (items: CartItem[]) => {
+      const result = this.commit({ type: "review", source, items });
+      if (!this.lastWriteSaved) this.unsavedCheckout = revision;
+      return result;
+    };
+    if (revision === this.revision) {
+      return apply([]);
+    }
+    const ordered = this.orderedEntries();
+    let basis: unknown;
+    try { basis = JSON.parse(revision); } catch { return source; }
+    if (!Array.isArray(basis) || !Array.isArray(basis[1])) return source;
+    const start = ordered.findLastIndex(entry => entry.operation.type === "clear") + 1;
+    const end = start + basis[1].length;
+    if (end >= ordered.length || this.revisionFor(ordered.slice(0, end)) !== revision) return source;
+    const edits = ordered.slice(end);
+    if (!edits.every(entry => entry.operation.type === "add")) return source;
+    const purchased = ordered.slice(0, end).reduce((items, entry) => {
+      if (entry.operation.type === "review" && !this.acceptedReviews.has(entry.id)) return items;
+      return applyCartOperation(items, entry.operation);
+    }, this.baseline);
+    const remainder = source.flatMap(item => {
+      const paid = purchased.find(line => line.id === item.id);
+      if (!paid) return [item];
+      if (paid.unitPriceCents !== item.unitPriceCents || item.quantity < paid.quantity) return [item];
+      return item.quantity === paid.quantity ? [] : [{ ...item, quantity: item.quantity - paid.quantity }];
+    });
+    // Review checks the source again inside commit and compares its basis during replay.
+    return apply(remainder);
+  }
+
   commit(operation: CartOperation, observePrevious?: (items: readonly CartItem[]) => void): CartItem[] {
     const previous = this.read();
     observePrevious?.(previous);
@@ -200,8 +243,8 @@ export class CartStorage {
     if (operation.type === "review" && operation.source !== this.snapshot) return this.snapshot;
     const entry: Entry = { clock: ++this.clock, id: crypto.randomUUID(), operation, ...(operation.type === "review" ? { basis: this.revision! } : {}) };
     this.entries.set(entry.id, entry);
-    try { this.storage.setItem(CART_OPERATION_PREFIX + entry.id, JSON.stringify(entry)); }
-    catch { this.onStorageError(); /* Keep usable in memory when storage is blocked/full. */ }
+    try { this.storage.setItem(CART_OPERATION_PREFIX + entry.id, JSON.stringify(entry)); this.lastWriteSaved = true; }
+    catch { this.lastWriteSaved = false; this.onStorageError(); /* Keep usable in memory when storage is blocked/full. */ }
     const next = this.read();
     // CartPage acknowledges an applied proposal by its items' identity. Preserve
     // that public contract only when the shared replay accepted the exact result.

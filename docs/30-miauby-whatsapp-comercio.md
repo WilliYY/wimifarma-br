@@ -1,5 +1,11 @@
 # Miauby: alertas comerciais por WhatsApp
 
+## Cesta e pedido em 26/12/2026
+
+Ao criar um pedido, a transação cancela os alertas de cesta pendentes ou em processamento da sessão assinada até o instante do pedido. Uma falha de envio não deve recolocar na fila um aviso já cancelado. Isso não recolhe mensagens já enviadas. O navegador evita reenviar a mesma cesta enquanto acompanha o pagamento. Novas adições continuam gerando avisos próprios.
+
+O aviso interno de pedido sinaliza quando a equipe precisa conferir custo e saldo de fornecedor por validade da oferta ou saldo insuficiente para a quantidade comprada. O aviso não altera a venda nem o estoque.
+
 ## Chat público local — 23/10/2026
 
 O widget público agora recebe a pessoa pelo primeiro nome seguro, apresenta dicas locais e consulta preços pela busca do catálogo, sem inferência de IA. Não dispara WhatsApp ou consulta produtos ao mostrar boas-vindas; os alertas comerciais abaixo preservam configuração, destinatários, fila e deduplicação. Contrato do chat em [100](100-miauby-atendimento-local.md).

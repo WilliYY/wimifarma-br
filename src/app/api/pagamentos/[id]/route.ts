@@ -2,12 +2,17 @@ import { NextResponse } from "next/server";
 import { authorizePayment, cancelUnsubmittedPayment, paymentView, refreshPayment, startPayment } from "@/features/payments/service";
 import { limitPaymentRequest, paymentFailure, paymentHeaders, paymentJson } from "@/features/payments/http";
 import { PaymentError, paymentInputSchema } from "@/features/payments/schema";
+import { getPrisma } from "@/lib/prisma";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 export async function GET(request: Request, context: Context) {
   try {
     limitPaymentRequest(request, "view"); const { id } = await context.params; await authorizePayment(id);
+    if (new URL(request.url).searchParams.get("cart") === "1") {
+      const data = await getPrisma().onlinePayment.findUniqueOrThrow({ where: { orderId: id }, select: { orderId: true, status: true } });
+      return NextResponse.json({ data }, { headers: paymentHeaders });
+    }
     return NextResponse.json({ data: await paymentView(id) }, { headers: paymentHeaders });
   } catch (error) { return paymentFailure(error); }
 }

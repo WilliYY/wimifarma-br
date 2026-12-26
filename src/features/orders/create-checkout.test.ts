@@ -245,7 +245,7 @@ test("classification becoming antimicrobial while checkout waits cannot bypass u
   await assert.rejects(f.run, /envie a receita/); assert.equal(f.order(), null);
 });
 
-async function pixCheckout(options: { paymentMethod?: string; onlineMethod?: string; cashback?: number; coins?: number; subtotal?: number; shipping?: number; shippingCustomerPrice?: number; previousTotal?: number; secondProduct?: boolean; quantity?: number } = {}) {
+async function pixCheckout(options: { cartSession?: string; paymentMethod?: string; onlineMethod?: string; cashback?: number; coins?: number; subtotal?: number; shipping?: number; shippingCustomerPrice?: number; previousTotal?: number; secondProduct?: boolean; quantity?: number } = {}) {
   let saved: Record<string, unknown> = {};
   let productReads = 0;
   let reservedCashback: unknown;
@@ -261,7 +261,9 @@ async function pixCheckout(options: { paymentMethod?: string; onlineMethod?: str
   const previous = options.previousTotal === undefined ? null : { id: "synthetic-old-order", customerId: "synthetic-customer", totalCents: options.previousTotal,
     checkoutRequestHash: createHash("sha256").update(JSON.stringify({ ...input, checkoutRequestId: undefined })).digest("hex") };
   const state = { shippingQuote: options.shipping ? { priceCents: options.shipping, ...(options.shippingCustomerPrice !== undefined ? { benefit: { customerPriceCents: options.shippingCustomerPrice } } : {}) } : null, routed: undefined as { amountCents: number } | undefined, reservedCoins: 0 };
+  const canceled: { where: { sessionId: string; status: { in: string[] }; type: string } }[] = [];
   const tx = {
+    miaubyEvent: { updateMany: async (query: typeof canceled[number]) => { canceled.push(query); return { count: 1 }; } },
     $queryRaw: async () => [], $executeRaw: async () => 0,
     customer: { findFirst: async () => ({ id: "synthetic-customer" }) }, clubMembership: { findUnique: async () => ({ active: true }) },
     customerCartEmailReminder: { updateMany: async () => ({ count: 0 }) },
@@ -271,11 +273,22 @@ async function pixCheckout(options: { paymentMethod?: string; onlineMethod?: str
     cashbackAccount: { update: async (value: unknown) => { reservedCashback = value; } }, cashbackTransaction: { create: async () => ({}) },
     auditLog: { create: async ({ data }: { data: typeof audits[number] }) => { audits.push(data); } },
   };
-  const loaded = { exports: {} as { createCheckout: (tx: unknown, input: unknown, customer?: string) => Promise<unknown> } };
+  const loaded = { exports: {} as { createCheckout: (tx: unknown, input: unknown, customer?: string, admin?: boolean, cartSession?: string) => Promise<unknown> } };
   vm.runInNewContext((await rewardsBundle).outputFiles[0].text, { module: loaded, exports: loaded.exports, require: createRequire(import.meta.url), crypto: webcrypto, console, pixFixture: state, process: { env: {} } });
-  const result = await loaded.exports.createCheckout(tx, input, "synthetic-customer");
-  return { saved, result, audits, state, productReads, reservedCashback };
+  const result = await loaded.exports.createCheckout(tx, input, "synthetic-customer", false, options.cartSession);
+  return { saved, result, audits, state, productReads, reservedCashback, canceled };
 }
+
+test("checkout closes only outstanding alerts for its signed cart session, never on replay", async () => {
+  const cartSession = "synthetic-cart-session";
+  const created = await pixCheckout({ cartSession });
+  assert.equal(created.canceled.length, 1);
+  assert.equal(created.canceled[0].where.sessionId, cartSession);
+  assert.equal(created.canceled[0].where.type, "cart");
+  assert.deepEqual([...created.canceled[0].where.status.in], ["PENDING", "PROCESSING"]);
+  assert.equal((await pixCheckout()).canceled.length, 0);
+  assert.equal((await pixCheckout({ cartSession, previousTotal: 9700 })).canceled.length, 0);
+});
 
 test("Pix manual aplica 3% após cashback e WimiCoins sem alterar resgates ou preços", async () => {
   const { saved, audits, reservedCashback, state } = await pixCheckout({ cashback: 1000, coins: 500 });

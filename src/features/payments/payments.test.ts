@@ -69,6 +69,36 @@ test("webhook HMAC rejects unsigned, altered resource, replay and cross-request 
   assert.equal(webhookSignatureFailure(request(), secret, now + 11 * 60_000), "expired_signature");
   assert.equal(webhookSignatureFailure(request(), "other-secret", now), "signature_mismatch");
 });
+test("Orders accepts the documented lowercase manifest only for the same uppercase URL resource", () => {
+  const secret = "synthetic-orders-secret";
+  const now = 1_790_683_200_000;
+  const id = "ORD01SYNTHETIC42";
+  const requestId = "Req-Synthetic-42";
+  for (const ts of [String(now), String(now / 1000)]) {
+    const digest = createHmac("sha256", secret).update(`id:${id.toLowerCase()};request-id:${requestId};ts:${ts};`).digest("hex");
+    const signature = `ts=${ts},v1=${digest}`;
+    const request = (resource = id, header = signature, rid = requestId) => new Request(
+      `https://example.com/webhook?data.id=${resource}&type=order`, {
+        method: "POST", body: JSON.stringify({ data: { id }, status: "processed" }),
+        headers: { "x-request-id": rid, "x-signature": header },
+      });
+    const accepted = request();
+    assert.equal(webhookSignatureFailure(accepted, secret, now), null);
+    assert.equal(accepted.bodyUsed, false);
+    assert.equal(webhookSignatureFailure(request("ORD01SYNTHETIC43"), secret, now), "signature_mismatch");
+    assert.equal(webhookSignatureFailure(request("ORD01Synthetic42"), secret, now), "signature_mismatch");
+    assert.equal(webhookSignatureFailure(request(id, signature, requestId.toLowerCase()), secret, now), "signature_mismatch");
+    assert.equal(webhookSignatureFailure(request(id, signature, `${requestId}, ${requestId}`), secret, now), "invalid_request_id");
+    assert.equal(webhookSignatureFailure(request(), "different-synthetic-secret", now), "signature_mismatch");
+    assert.equal(webhookSignatureFailure(request(id, `ts=${Number(ts) + 1},v1=${digest}`), secret, now), "signature_mismatch");
+    assert.equal(webhookSignatureFailure(request(), secret, now + 600_001), "expired_signature");
+    assert.equal(webhookSignatureFailure(request(), secret, now - 600_001), "expired_signature");
+    assert.equal(webhookSignatureFailure(request(`${id}&data.id=ORDOTHER`), secret, now), "invalid_resource");
+    assert.equal(webhookSignatureFailure(request(id, `${signature},ts=${ts}`), secret, now), "invalid_signature_format");
+    assert.equal(webhookSignatureFailure(request(id, `${signature},v1=${digest}`), secret, now), "invalid_signature_format");
+    assert.equal(webhookSignatureFailure(request(id, `ts=${ts},v1=${"ó".repeat(64)}`), secret, now), "invalid_signature_format");
+  }
+});
 test("guest access token is bound to order and checkout attempt", () => {
   const previous = process.env.AUTH_SECRET; process.env.AUTH_SECRET = "synthetic-auth-secret-for-tests";
   try { const token = paymentAccessToken("order1", "attempt1");

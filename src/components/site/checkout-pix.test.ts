@@ -308,6 +308,32 @@ test("retomada usa o snapshot do pagamento sem exigir nova escolha nem criar ped
   });
 });
 
+test("retoma a mesma compra sem a sessão da aba e baixa a cesta quando o Pix é confirmado", async () => {
+  await fixture(390, async (page, orders) => {
+    await page.getByText("Retirar na farmacia", { exact: true }).click();
+    await page.getByText("Pix", { exact: true }).click();
+    await page.getByRole("checkbox", { name: "Usar saldo de cashback" }).check();
+    await page.getByRole("checkbox", { name: "Usar saldo de WimiCoins" }).check();
+    await page.getByLabel("Nome completo").fill("Cliente Sintético");
+    await page.getByLabel("WhatsApp / telefone").fill("+55 (44) 99999-0000");
+    await page.getByLabel("E-mail", { exact: true }).fill("buyer@example.invalid");
+    await page.getByRole("button", { name: "Gerar Pix e finalizar" }).click();
+    await expect(page.getByLabel("Código Pix copia e cola")).toHaveValue("SYNTHETIC-PIX");
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await expect(page.getByLabel("Código Pix copia e cola")).toHaveValue("SYNTHETIC-PIX");
+    assert.equal(orders.length, 1);
+    await page.route("**/api/pagamentos/synthetic-order?cart=1", route => route.fulfill({
+      json: { data: { orderId: "synthetic-order", status: "PAID" } },
+    }));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("wimifarma-checkout-link-v1:guest"))).toBeNull();
+    await page.reload();
+    await expect(page.getByText("Seu carrinho está vazio")).toBeVisible();
+    assert.equal(orders.length, 1);
+  });
+});
+
 test("Pix combina resgates e preserva o valor na resposta de pagamento", async () => {
   await fixture(390, async (page, orders) => {
     await page.getByText("Retirar na farmacia", { exact: true }).click();

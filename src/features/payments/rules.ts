@@ -36,19 +36,30 @@ export function assertPaymentBinding(remote: ProviderOrder, expected: { id: stri
   }
 }
 export function webhookSignatureFailure(request: Request, secret: string, now = Date.now()) {
-  const id = new URL(request.url).searchParams.get("data.id");
+  const ids = new URL(request.url).searchParams.getAll("data.id");
+  const id = ids[0];
   const requestId = request.headers.get("x-request-id");
   const signature = request.headers.get("x-signature") ?? "";
-  const ts = signature.match(/(?:^|,)\s*ts=(\d+)(?:,|$)/)?.[1];
-  const digest = signature.match(/(?:^|,)\s*v1=([a-f0-9]{64})(?:,|$)/i)?.[1];
-  if (!id || !/^ORD[A-Z0-9]+$/i.test(id)) return "invalid_resource";
-  if (!requestId || requestId.length > 200) return "invalid_request_id";
+  if (ids.length !== 1 || !id || !/^ORD[A-Z0-9]+$/i.test(id)) return "invalid_resource";
+  if (!requestId || requestId.length > 200 || requestId.includes(",")) return "invalid_request_id";
+  const parts = signature.split(",").map(part => part.trimStart());
+  const timestamps = parts.filter(part => /^ts=/i.test(part));
+  const digests = parts.filter(part => /^v1=/i.test(part));
+  if (timestamps.length !== 1 || digests.length !== 1) return "invalid_signature_format";
+  const ts = timestamps[0].match(/^ts=(\d+)$/)?.[1];
+  const digest = digests[0].match(/^v1=([a-f0-9]{64})$/i)?.[1];
   if (!ts || !digest) return "invalid_signature_format";
   const millis = ts.length <= 10 ? Number(ts) * 1000 : Number(ts);
   if (!Number.isFinite(millis) || Math.abs(now - millis) > 10 * 60_000) return "expired_signature";
-  // Preserve the signed resource exactly as the official Orders SDK does.
-  const expected = createHmac("sha256", secret).update(`id:${id};request-id:${requestId};ts:${ts};`).digest();
-  return timingSafeEqual(expected, Buffer.from(digest, "hex")) ? null : "signature_mismatch";
+  const received = Buffer.from(digest, "hex");
+  const matches = (resource: string) => timingSafeEqual(
+    createHmac("sha256", secret).update(`id:${resource};request-id:${requestId};ts:${ts};`).digest(),
+    received,
+  );
+  // The Node SDK preserves data.id. Mercado Pago also documents signing an uppercase ORD as lowercase.
+  const exact = matches(id);
+  const lowercase = id === id.toUpperCase() && matches(id.toLowerCase());
+  return exact || lowercase ? null : "signature_mismatch";
 }
 export function validWebhookSignature(request: Request, secret: string, now = Date.now()) {
   return webhookSignatureFailure(request, secret, now) === null;

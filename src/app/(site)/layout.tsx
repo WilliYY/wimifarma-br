@@ -26,7 +26,7 @@ export default async function SiteLayout({
     name: safeMiaubyFirstName(session.user.name) ?? "",
   } : null;
   return (
-    <CartProvider emailReminderOwner={session?.user.role === "CUSTOMER" && session.user.id ? cartEmailReminderOwner(session.user.id) : undefined}>
+    <CartProvider paymentOwner={viewer?.key} emailReminderOwner={session?.user.role === "CUSTOMER" && session.user.id ? cartEmailReminderOwner(session.user.id) : undefined}>
       <ClubSummaryProvider key={viewer?.key ?? "anonymous"} ownerKey={viewer?.key ?? null}>
         <BlackFridayProvider initialActive={isBlackFridayActive()}>
           <ChristmasCampaignProvider initialActive={isChristmasCampaignActive()}>

@@ -47,7 +47,7 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
       if (!claimed.count) continue;
       try {
         const snapshot = await db.miaubyEvent.findUnique({ where: { id: event.id } });
-        if (!snapshot) continue;
+        if (!snapshot || snapshot.status !== "PROCESSING") continue;
         if (snapshot.type === "order_status") {
           const latestConfig = await db.miaubyConfig.findUnique({ where: { id: "commerce" } });
           if (!latestConfig?.enabled || !latestConfig.customerStatusAlerts) {
@@ -88,7 +88,15 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
         }
         const result = await send({ ...snapshot, text });
         const status = classifyBridgeResult(result, event.id);
-        await db.miaubyEvent.update({ where: { id: event.id }, data: { status: status === "PENDING" && event.attempts >= 4 ? "FAILED" : status, locationAlertGrant: status === "PENDING" && event.attempts < 4 && includedLocation ? snapshot.locationAlertGrant : null, messageId: status === "SENT" ? result.messageId : null, sentAt: status === "SENT" ? new Date() : null, availableAt: new Date(Date.now() + 60_000 * Math.min(event.attempts + 1, 5)), leaseExpiresAt: null, lastError: status === "SENT" ? null : status === "UNCERTAIN" ? "Resposta incerta; confira o WhatsApp antes de repetir." : "Transporte bloqueado ou indisponível." } });
+        // Never revive an alert canceled by checkout while a blocked send was in flight.
+        // Keep an accepted/uncertain result truthful even if the checkout finished meanwhile.
+        await db.miaubyEvent.updateMany({ where: { id: event.id, ...(status === "PENDING" ? { status: "PROCESSING" } : {}) }, data: {
+          status: status === "PENDING" && event.attempts >= 4 ? "FAILED" : status,
+          locationAlertGrant: status === "PENDING" && event.attempts < 4 && includedLocation ? snapshot.locationAlertGrant : null,
+          messageId: status === "SENT" ? result.messageId : null, sentAt: status === "SENT" ? new Date() : null,
+          availableAt: new Date(Date.now() + 60_000 * Math.min(event.attempts + 1, 5)), leaseExpiresAt: null,
+          lastError: status === "SENT" ? null : status === "UNCERTAIN" ? "Resposta incerta; confira o WhatsApp antes de repetir." : "Transporte bloqueado ou indisponível.",
+        } });
       } catch {
         // A timeout may happen after WhatsApp accepted the message. Never blindly retry it.
         await db.miaubyEvent.update({ where: { id: event.id }, data: { status: "UNCERTAIN", locationAlertGrant: null, leaseExpiresAt: null, lastError: "Não foi possível confirmar o envio. Confira o WhatsApp antes de repetir." } });

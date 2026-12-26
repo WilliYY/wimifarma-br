@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bridgeResultSchema, cartEventKey, cartRequestSchema, createCartIdentity, readCartIdentity, formatCommerceItems, formatCommerceOrder, classifyBridgeResult } from "./commerce-rules";
 
+test("stock check is an internal order alert and never part of the cart text", () => {
+  const item = { name: "Teste", quantity: 1, inventorySource: "DISTRIBUTOR", supplierCode: "ANB", checkSupply: true };
+  const order = { id: "test", number: "TEST", fulfillmentMethod: "PICKUP", totalCents: 2000, items: [item] };
+  assert.match(formatCommerceOrder("order", order), /Conferir disponibilidade.*1 item/);
+  assert.match(formatCommerceOrder("order", order), /ANB · Conferir saldo e custo/);
+  assert.doesNotMatch(formatCommerceItems([item]), /ANB|Conferir/);
+  assert.doesNotMatch(formatCommerceOrder("order", { ...order, items: [{ ...item, checkSupply: false }] }), /Conferir/);
+});
+
 test("cart identity is signed, expires and deduplicates a ten-minute window", () => {
   const now = Date.now(); const secret = "synthetic-secret-only";
   const token = createCartIdentity(secret, now);

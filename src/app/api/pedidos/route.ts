@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { readCartIdentity } from "@/features/miauby/commerce-rules";
 import { auth } from "@/features/auth/auth";
 import { sessionCustomerId } from "@/features/auth/customer-session";
 import { CashbackRuleError } from "@/features/cashback/wallet";
@@ -16,7 +17,7 @@ import { PrescriptionError } from "@/features/orders/prescription-upload";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   const headers = { "Cache-Control": "private, no-store" };
   let body: unknown;
   try { limitPaymentRequest(request, "checkout", 10); body = await paymentJson(request); }
@@ -26,8 +27,11 @@ export async function POST(request: Request) {
   const session = await auth();
   const customerId = sessionCustomerId(session);
   try {
-    const order = await getPrisma().$transaction((tx) => createCheckout(tx, parsed.data, customerId, session?.user?.role === "ADMIN"));
+    const cartSession = readCartIdentity(request.cookies?.get("wimi-miauby-cart")?.value, process.env.AUTH_SECRET ?? "");
+    const order = await getPrisma().$transaction((tx) => createCheckout(tx, parsed.data, customerId, session?.user?.role === "ADMIN", cartSession));
     const response = NextResponse.json({ data: { ...order, createdAt: order.createdAt.toISOString() }, message: "Pedido recebido." }, { status: 201, headers });
+    // The next basket gets its own deduplication window, even within ten minutes.
+    if (cartSession) response.cookies.delete("wimi-miauby-cart");
     if (order.paymentMethod === "ONLINE" && parsed.data.checkoutRequestId) response.cookies.set(paymentCookieName(order.id), paymentAccessToken(order.id, parsed.data.checkoutRequestId), { httpOnly: true, secure: new URL(process.env.AUTH_URL || request.url).protocol === "https:", sameSite: "lax", path: "/", maxAge: 86400 });
     return response;
   } catch (error) {

@@ -19,7 +19,11 @@ export async function reconcilePendingPayments() {
         { OR: [{ status: { in: ["NEW", "SUBMITTING", "UNKNOWN", "PENDING"] } },
           { status: "REVIEW", provider: "asaas", integrationId: "asaas", environment: "production",
             financialReviewReason: { in: ["CHECKOUT_CANCELED", "CHECKOUT_EXPIRED", "CHECKOUT_TIMEOUT"] } }] },
-        { OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: new Date(Date.now() - 5 * 60_000) } }] },
+        // A buyer may have switched to the bank app. Only accelerate reads of
+        // an existing, recent pending Pix. Never retry submission more often.
+        { OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: new Date(Date.now() - 5 * 60_000) } },
+          { provider: "mercado-pago", status: "PENDING", method: "pix", providerOrderId: { not: null },
+            createdAt: { gt: new Date(Date.now() - 15 * 60_000) }, lastCheckedAt: { lt: new Date(Date.now() - 60_000) } }] },
       ] },
       take: 20, orderBy: { updatedAt: "asc" }, select: { id: true, orderId: true, provider: true, integrationId: true, environment: true, status: true, createdAt: true },
     });
