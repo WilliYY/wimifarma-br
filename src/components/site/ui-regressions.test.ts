@@ -15,7 +15,7 @@ async function fixture(kind: "search" | "checkout" | "header", run: (page: Page)
     "@/components/site/announcement-bar": "export const AnnouncementBar=()=>null;",
     "./checkout-delivery-step": "export const CheckoutDeliveryStep=()=>null;",
     "./online-payment": "export const OnlinePayment=()=>null;",
-    "./cart-provider": `import {useState} from 'react';export function useCart(){const [subtotal,setSubtotal]=useState(1000);window.changeCart=setSubtotal;return {hydrated:true,items:[{id:'synthetic',name:'Produto sintético',slug:'synthetic',quantity:1,unitPriceCents:subtotal,requiresPrescription:false,isPopularPharmacy:false}],itemCount:1,subtotalCents:subtotal,clearCart:()=>{}};}`,
+    "./cart-provider": `import {useState} from 'react';export function useCart(){const [subtotal,setSubtotal]=useState(1000);window.changeCart=setSubtotal;return {hydrated:true,items:[{id:'synthetic',name:'Produto sintético',slug:'synthetic',quantity:1,unitPriceCents:subtotal,requiresPrescription:false,isPopularPharmacy:false}],itemCount:1,subtotalCents:subtotal,paymentOwner:'synthetic',pendingPayment:null,checkoutRevision:()=>String(subtotal),settleCheckout:()=>{},clearCart:()=>{}};}`,
     "@/hooks/use-checkout-session": `import {useState} from 'react';export function useCheckoutSession(initial){const [draft,setDraft]=useState({...initial,fulfillmentMethod:'PICKUP',paymentMethod:'CASH'});return {draft,setDraft,ready:true,clearDraft:()=>{}};}`,
   };
   const entry = kind === "header"

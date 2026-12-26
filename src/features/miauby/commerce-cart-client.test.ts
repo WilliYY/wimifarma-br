@@ -16,12 +16,13 @@ async function harness() {
   let items: { id: string; quantity: number; unitPriceCents: number }[] = [];
   let refIndex = 0;
   let stateIndex = 0;
+  let pendingPayment: string | null = null;
   let nextTimer = 0;
   let effects: { effect: () => (() => void) | void; dependencies: unknown[] }[] = [];
   let cleanup: (() => void) | void;
   let nextResponse: Promise<{ ok: boolean; status: number }> | undefined;
   const hooks = {
-    useState: () => [stateIndex++ === 0 ? items : true, () => {}],
+    useState: (initial: unknown) => [stateIndex++ === 0 ? items : initial === null ? pendingPayment : true, () => {}],
     useRef: (value: unknown) => refs[refIndex++] ?? (refs[refIndex - 1] = { current: value }),
     useEffect: (effect: () => (() => void) | void, dependencies: unknown[]) => effects.push({ effect, dependencies }),
   };
@@ -32,11 +33,12 @@ async function harness() {
     clearTimeout: (id: number) => timers.delete(id),
     fetch: async (_url: string, options: { body: string }) => { requests.push(JSON.parse(options.body)); const response = nextResponse; nextResponse = undefined; return response ? await response : { ok: true, status: 200 }; },
   });
-  const render = (quantity = 0) => {
+  const render = (quantity = 0, pending: string | null = null) => {
+    pendingPayment = pending;
     cleanup?.(); items = quantity ? [{ id: "synthetic-product", quantity, unitPriceCents: 1000 }] : [];
     refIndex = 0; stateIndex = 0; effects = []; loaded.exports.CartProvider({ children: null });
-    const synchronizationEffects = effects.filter(({ dependencies }) => dependencies.length === 2 && dependencies[0] === true && dependencies[1] === items);
-    assert.equal(synchronizationEffects.length, 1, "expected one cart synchronization effect with [hydrated, items]");
+    const synchronizationEffects = effects.filter(({ dependencies }) => dependencies.length === 3 && dependencies[0] === true && dependencies[1] === items && dependencies[2] === pendingPayment);
+    assert.equal(synchronizationEffects.length, 1, "expected one cart synchronization effect with [hydrated, items, pendingPayment]");
     cleanup = synchronizationEffects[0].effect();
   };
   const flush = async () => { for (let index = 0; index < 12; index++) await Promise.resolve(); };
@@ -57,6 +59,17 @@ test("initial empty cart synchronizes cancellation once and repeated empty rende
 test("clearing before a cart request is queued never sends products", async () => {
   const f = await harness(); f.render(1); f.render(); await f.tick(0); await f.tick(30_000);
   assert.deepEqual(f.requests, [{ items: [] }]);
+});
+
+test("a pending payment cancels the cart notice once and a new basket can notify again", async () => {
+  const f = await harness();
+  f.render(7); await f.tick(30_000);
+  f.render(7, "synthetic-order"); await f.tick(0); await f.tick(30_000);
+  f.render(7, "synthetic-order"); await f.tick(0); await f.tick(30_000);
+  f.render(); await f.tick(0);
+  assert.deepEqual(f.requests, [{ items: [{ productId: "synthetic-product", quantity: 7 }] }, { items: [] }]);
+  f.render(1); await f.tick(30_000);
+  assert.deepEqual(f.requests[2], { items: [{ productId: "synthetic-product", quantity: 1 }] });
 });
 
 test("clearing a synchronized cart sends one cancellation and never a repeated empty alert", async () => {
