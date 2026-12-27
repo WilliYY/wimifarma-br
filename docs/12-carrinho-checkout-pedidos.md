@@ -1,5 +1,9 @@
 # 12 - Carrinho, Checkout e Pedidos
 
+## Limite de adição na ficha em 27/12/2026
+
+O seletor da ficha desconta do limite de compra a quantidade que já está na cesta. Se o limite é de três unidades e duas já estão na cesta, o cliente pode acrescentar uma. Ao atingir o máximo, a ficha impede nova adição e explica a situação. Comprar agora preserva a quantidade válida já escolhida. A cesta não é reduzida silenciosamente quando o limite muda.
+
 ## Retomada e baixa após pagamento em 26/12/2026
 
 O navegador guarda por até 24 horas o vínculo entre a tentativa, as operações da cesta e o perfil. A mesma tentativa reaproveita a chave de idempotência em repetições e após perda da resposta. Quando disponível, a trava entre abas coordena o envio. Uma cesta com pagamento em andamento retoma a página desse pagamento.

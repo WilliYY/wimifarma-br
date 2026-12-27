@@ -4,15 +4,15 @@ import test from "node:test";
 import vm from "node:vm";
 import { build } from "esbuild";
 import { NextRequest, type NextResponse } from "next/server";
-import { cartEventKey, createCartIdentity, readCartIdentity } from "./commerce-rules";
+import { cartCheckoutCancellation, cartEventKey, createCartIdentity, readCartIdentity } from "./commerce-rules";
 
 const now = Date.UTC(2026, 9, 3, 12);
 const secret = "synthetic-cart-test-secret";
 const cookieName = "wimi-miauby-cart";
 class FixedDate extends Date { static now() { return now; } }
 type Product = { id: string; name: string; price: number; promotionalPrice: number | null; stock: number; status: string; requiresPrescription: boolean; prescriptionType: "UNREVIEWED" | "ORDINARY" | "CONTROLLED"; isPopularPharmacy: boolean };
-type Event = { id: string; key: string; type: string; sessionId: string; status: string; attempts: number; text: string; availableAt: Date; lastError?: string };
-type EventWhere = { key?: string; type?: string; sessionId?: string; status?: string; attempts?: number };
+type Event = { id: string; key: string; type: string; sessionId: string; status: string; attempts: number; text: string; availableAt: Date; lastError?: string | null; locationAlertGrant?: string | null; sentAt?: Date | null; messageId?: string | null; leaseExpiresAt?: Date | null };
+type EventWhere = Partial<Event> & { OR?: EventWhere[]; createdAt?: { lte: Date } };
 type ProductWhere = { id?: { in: string[] }; status?: string; requiresPrescription?: boolean; prescriptionType?: Product["prescriptionType"] | { not: Product["prescriptionType"] }; isPopularPharmacy?: boolean; OR?: ProductWhere[] };
 const baseProduct: Product = { id: "synthetic-product", name: "Produto sintético", price: 10, promotionalPrice: 8, stock: 20, status: "ACTIVE", requiresPrescription: false, prescriptionType: "UNREVIEWED", isPopularPharmacy: false };
 const cart = (quantity = 1, productId = baseProduct.id) => ({ items: [{ productId, quantity }] });
@@ -28,7 +28,10 @@ async function harness(options: { products?: Product[]; failTransaction?: boolea
   const productQueries: ProductWhere[] = [];
   let reads = 0;
   let transactions = 0;
-  const matches = (event: Event, where: EventWhere) => Object.entries(where).every(([key, value]) => event[key as keyof Event] === value);
+  const matches = (event: Event, { OR, createdAt, ...where }: EventWhere): boolean =>
+    (!createdAt || now <= createdAt.lte.getTime()) &&
+    (!OR || OR.some(clause => matches(event, clause))) &&
+    Object.entries(where).every(([key, value]) => (event[key as keyof Event] ?? null) === value);
   const matchesProduct = (product: Product, where: ProductWhere): boolean =>
     (where.id === undefined || where.id.in.includes(product.id))
     && (where.status === undefined || product.status === where.status)
@@ -68,7 +71,8 @@ async function harness(options: { products?: Product[]; failTransaction?: boolea
     if (token) headers.set("Cookie", `${cookieName}=${token}`);
     return loaded.exports.POST(new NextRequest("https://example.com/api/miauby/carrinho", { method: "POST", headers, body: JSON.stringify(body) }));
   };
-  return { events, productQueries, post, reads: () => reads, transactions: () => transactions };
+  const convert = (sessionId: string, at: number) => eventDb.updateMany(cartCheckoutCancellation(sessionId, new Date(at)));
+  return { events, productQueries, post, convert, reads: () => reads, transactions: () => transactions };
 }
 
 test("cart rejects absent or foreign origin before reading the database", async () => {
@@ -102,6 +106,84 @@ test("empty cart cancels only pending events in its signed session", async () =>
   const empty = await harness(); assert.equal((await empty.post({ items: [] })).status, 200); assert.equal(empty.events.length, 0);
 });
 
+test("refilling a cleared cart before its first send refreshes one alert in the same window", async () => {
+  const replacement = { ...baseProduct, id: "replacement", name: "Outro produto" };
+  const f = await harness({ products: [baseProduct, replacement] });
+  const token = (await f.post(cart())).cookies.get(cookieName)!.value;
+  const original = f.events[0];
+  const identity = { id: original.id, key: original.key };
+  original.locationAlertGrant = "old-grant";
+  original.availableAt = new Date(0);
+  await f.post({ items: [] }, token);
+  assert.equal(original.status, "FAILED");
+  assert.equal(original.locationAlertGrant, null);
+  for (let repeat = 0; repeat < 2; repeat++) {
+    const response = await f.post(cart(3, replacement.id), token);
+    assert.equal(response.status, 200);
+    assert.equal(response.cookies.get(cookieName)?.value, token);
+    assert.equal(f.events.length, 1);
+    const [alert] = f.events;
+    assert.deepEqual({ id: alert.id, key: alert.key }, identity);
+    assert.equal(alert.status, "PENDING");
+    assert.equal(alert.attempts, 0);
+    assert.equal(alert.lastError, null);
+    assert.equal(alert.locationAlertGrant, null);
+    assert.equal(alert.availableAt.getTime(), now + 15_000);
+    assert.match(alert.text, /3 × Outro produto/);
+    assert.doesNotMatch(alert.text, /Produto sintético/);
+    assert.match(alert.text, /Subtotal: R\$\s*24,00/);
+  }
+});
+test("crossing the window replaces only an unattempted pending alert for the same session", async () => {
+  for (const attempts of [0, 1]) {
+    const f = await harness();
+    const token = (await f.post(cart())).cookies.get(cookieName)!.value;
+    const old = f.events[0];
+    old.key = cartEventKey(old.sessionId, now - 1);
+    old.attempts = attempts;
+    old.locationAlertGrant = "previous-grant";
+    const previous = { ...old };
+    assert.equal((await f.post(cart(2), token)).status, 200);
+    assert.equal((await f.post(cart(2), token)).status, 200);
+    assert.equal(f.events.length, 2);
+    assert.equal(f.events[1].key, cartEventKey(old.sessionId, now));
+    assert.equal(f.events[1].status, "PENDING");
+    if (attempts) assert.deepEqual(f.events[0], previous);
+    else {
+      assert.equal(f.events[0].status, "FAILED");
+      assert.equal(f.events[0].locationAlertGrant, null);
+      assert.equal(f.events[0].attempts, 0);
+    }
+  }
+});
+test("another tab checking out after a clear prevents delayed cart sync from rearming the alert", async () => {
+  const f = await harness();
+  const token = (await f.post(cart())).cookies.get(cookieName)!.value;
+  const { sessionId } = f.events[0];
+  await f.post({ items: [] }, token);
+  assert.equal((await f.convert("another-session", now)).count, 0);
+  assert.equal((await f.convert(sessionId, now - 1)).count, 0);
+  assert.equal((await f.convert(sessionId, now)).count, 1);
+  const original = { ...f.events[0] };
+  assert.equal(original.lastError, "Carrinho convertido em pedido.");
+  assert.equal((await f.post(cart(2), token)).status, 200);
+  assert.deepEqual(f.events, [original]);
+});
+test("refilling never reopens a checkout, expired, attempted or already delivered alert", async () => {
+  for (const change of [
+    { lastError: "Carrinho convertido em pedido." }, { lastError: "Aviso de carrinho expirou." },
+    { lastError: null }, { attempts: 1 }, { messageId: "accepted" }, { sentAt: new Date(now) },
+    { leaseExpiresAt: new Date(now + 1_000) }, { status: "UNCERTAIN" }, { status: "SENT" },
+  ]) {
+    const f = await harness();
+    const token = (await f.post(cart())).cookies.get(cookieName)!.value;
+    await f.post({ items: [] }, token);
+    Object.assign(f.events[0], change);
+    const previous = { ...f.events[0] };
+    assert.equal((await f.post(cart(2), token)).status, 200);
+    assert.deepEqual(f.events, [previous]);
+  }
+});
 test("repeated empty snapshots never create events and keep existing pending alerts cancelled", async () => {
   const f = await harness(); const first = await f.post(cart()); const token = first.cookies.get(cookieName)!.value;
   for (let repeat = 0; repeat < 5; repeat++) assert.equal((await f.post({ items: [] }, token)).status, 200);

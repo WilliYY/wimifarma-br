@@ -7,8 +7,8 @@ import type { BridgeResult, CommerceState, CommerceType } from "./commerce-rules
 
 type Api = Pick<typeof import("./commerce-service"), "queueCommerceOrder" | "processCommerceEvents">;
 type Settings = { enabled: boolean; cartAlerts: boolean; orderAlerts: boolean; paymentAlerts: boolean; customerStatusAlerts?: boolean };
-type Event = { id: string; key: string; type: CommerceType; text: string; locationAlertGrant?: string | null; recipient?: string | null; orderId?: string | null; orderStatus?: string | null; status: CommerceState; attempts: number; createdAt: Date; availableAt: Date; leaseExpiresAt: Date | null; lastError?: string | null; messageId?: string | null; sentAt?: Date | null };
-type Where = { id?: string; key?: string; type?: string | { in: string[] }; status?: string | { in: string[] }; createdAt?: { lt: Date }; availableAt?: { lte: Date }; leaseExpiresAt?: { lt: Date } };
+type Event = { id: string; key: string; type: CommerceType; text: string; locationAlertGrant?: string | null; recipient?: string | null; orderId?: string | null; orderStatus?: string | null; status: CommerceState; attempts: number; createdAt: Date; updatedAt?: Date; availableAt: Date; leaseExpiresAt: Date | null; lastError?: string | null; messageId?: string | null; sentAt?: Date | null };
+type Where = { id?: string; key?: string; type?: string | { in: string[] }; status?: string | { in: string[] }; createdAt?: { lt: Date }; updatedAt?: { lt: Date }; availableAt?: { lte: Date }; leaseExpiresAt?: { lt: Date }; attempts?: number | { gt: number }; OR?: Where[] };
 type Data = Partial<Omit<Event, "attempts">> & { attempts?: { increment: number } };
 const enabled: Settings = { enabled: true, cartAlerts: true, orderAlerts: true, paymentAlerts: true };
 const order = { id: "synthetic-order", number: "TEST-001", totalCents: 1000, fulfillmentMethod: "PICKUP", items: [{ name: "Produto sintético", quantity: 1 }] };
@@ -22,7 +22,10 @@ async function fixture(settings: Settings | null = enabled, initial: Partial<Eve
   const events: Event[] = initial.map((event, index) => ({ id: `event-${index}`, key: `key-${index}`, type: "order", text: "synthetic", status: "PENDING", attempts: 0, createdAt: new Date(), availableAt: new Date(0), leaseExpiresAt: null, ...event }));
   const orderState = { status: "READY", paymentStatus: "PAID", paymentMethod: "CASH", fulfillmentMethod: "PICKUP", requiresPrescriptionReview: false, prescriptionReviewedAt: null as Date | null,
     onlinePayment: null as null | { status: string; environment: string; financialReviewReason?: string | null; statusDetail?: string | null } };
-  const matches = (event: Event, where: Where) => (!where.id || event.id === where.id) && (!where.key || event.key === where.key)
+  const matches = (event: Event, where: Where): boolean => (!where.id || event.id === where.id) && (!where.key || event.key === where.key)
+    && (!where.OR || where.OR.some(clause => matches(event, clause)))
+    && (where.attempts === undefined || (typeof where.attempts === "number" ? event.attempts === where.attempts : event.attempts > where.attempts.gt))
+    && (!where.updatedAt || (event.updatedAt ?? event.createdAt) < where.updatedAt.lt)
     && (!where.type || (typeof where.type === "string" ? event.type === where.type : where.type.in.includes(event.type)))
     && (!where.status || (typeof where.status === "string" ? event.status === where.status : where.status.in.includes(event.status)))
     && (!where.createdAt || event.createdAt < where.createdAt.lt) && (!where.availableAt || event.availableAt <= where.availableAt.lte)
@@ -43,8 +46,8 @@ async function fixture(settings: Settings | null = enabled, initial: Partial<Eve
       findUnique: async ({ where }: { where: Where }) => events.find(event => matches(event, where)) ?? null,
       updateMany: async ({ where, data }: { where: Where; data: Data }) => {
         if (loseClaim && where.id && data.status === "PROCESSING") return { count: 0 };
+        if (where.id && data.status === "PROCESSING") events.filter(event => event.id === where.id).forEach(event => beforeClaim?.(event));
         const found = events.filter(event => matches(event, where));
-        if (where.id && data.status === "PROCESSING") found.forEach(event => beforeClaim?.(event));
         found.forEach(event => apply(event, data)); return { count: found.length };
       },
       update: async ({ where, data }: { where: Where; data: Data }) => { const event = events.find(item => matches(item, where))!; apply(event, data); return event; },
@@ -196,6 +199,38 @@ test("cart changed after selection sends the latest claimed snapshot", async () 
   const sent: string[] = [];
   await f.processEvents(async event => { sent.push(event.text); return accepted(event.id); });
   assert.deepEqual(sent, ["2 × Produto sintético"]); assert.equal(f.events[0].status, "SENT");
+});
+test("a cart refilled between selection and claim keeps its new delay and sends only once", async () => {
+  let changed = false;
+  const f = await fixture(enabled, [{ type: "cart", text: "A" }], false, event => {
+    if (changed) return;
+    changed = true;
+    event.text = "B";
+    event.availableAt = new Date(Date.now() + 15_000);
+  });
+  const sent: string[] = [];
+  const process = () => f.processEvents(async event => { sent.push(event.text); return accepted(event.id); });
+  await process();
+  assert.equal(f.events[0].attempts, 0);
+  assert.equal(f.events[0].status, "PENDING");
+  assert.deepEqual(sent, []);
+  f.events[0].availableAt = new Date(0);
+  await process();
+  await process();
+  assert.deepEqual(sent, ["B"]);
+  assert.equal(f.events[0].status, "SENT");
+});
+test("a cart refreshed at 9m50s survives the send delay without extending old retries", async () => {
+  const createdAt = new Date(Date.now() - 610_000);
+  const updatedAt = new Date(Date.now() - 20_000);
+  const f = await fixture(enabled, [
+    { type: "cart", createdAt, updatedAt, text: "refilled" },
+    { type: "cart", createdAt, updatedAt, attempts: 1, text: "retry" },
+  ]);
+  const sent: string[] = [];
+  await f.processEvents(async event => { sent.push(event.text); return accepted(event.id); });
+  assert.deepEqual(sent, ["refilled"]);
+  assert.deepEqual(f.events.map(event => event.status), ["SENT", "FAILED"]);
 });
 test("expired processing lease is uncertain and expired cart fails without send", async () => {
   const f = await fixture(enabled, [{ status: "PROCESSING", leaseExpiresAt: new Date(0) }, { type: "cart", createdAt: new Date(Date.now() - 601_000) }]);

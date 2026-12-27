@@ -1,5 +1,9 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-27 — Quantidade restante e avisos de cesta refeita
+
+A ficha calcula quanto ainda cabe na cesta antes do clique para evitar somas parciais sem aviso. O Miauby mantém uma chave por janela e distingue o esvaziamento anterior à primeira tentativa da conversão em pedido. A fila reconfere a espera ao reservar o aviso. Ver detalhes nos documentos 12 e 30.
+
 ## 2026-12-26 — Retomada do pagamento sem repetir o pedido
 
 A loja vincula a tentativa à versão da cesta e ao perfil no navegador. A confirmação do servidor baixa apenas as operações que compõem o pedido pago, mesmo após fechar a página do Pix. Os avisos de cesta cedem lugar ao acompanhamento do pedido. O Mercado Pago continua como fonte da confirmação online, com validação de assinatura e consulta autenticada. Sem migração de banco ou mudança de preços e disponibilidade. Ver documentos 12, 28 e 30.

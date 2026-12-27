@@ -14,6 +14,7 @@ import { validateOrderShipping } from "@/features/shipping/service";
 import { PaymentError } from "@/features/payments/schema";
 import { allocatePixDiscount, PIX_DISCOUNT_PERCENT, pixDiscountCents } from "@/features/payments/pix-discount";
 import { queueCommerceOrder } from "@/features/miauby/commerce-service";
+import { cartCheckoutCancellation } from "@/features/miauby/commerce-rules";
 import { orderEmailProductSelect, queueOrderReceivedEmail } from "@/features/communications/order-email-events";
 import { requiresPrescriptionReview } from "@/features/products/purchase-policy";
 import { checkoutPaymentConnections, resolveCheckoutPayment } from "@/features/payments/routing";
@@ -212,10 +213,7 @@ export async function createCheckout(tx: Prisma.TransactionClient, input: Checko
   if (coins > 0 && customer) await reserveWimicoins(tx, { customerId: customer.id, orderId: order.id, number: order.number, points: coins });
   // A replay returns the existing order above and cannot consume a later cart alert.
   if (cartSession && !isTest) {
-    await tx.miaubyEvent.updateMany({
-      where: { type: "cart", sessionId: cartSession, status: { in: ["PENDING", "PROCESSING"] }, createdAt: { lte: order.createdAt } },
-      data: { status: "FAILED", leaseExpiresAt: null, locationAlertGrant: null, lastError: "Carrinho convertido em pedido." },
-    });
+    await tx.miaubyEvent.updateMany(cartCheckoutCancellation(cartSession, order.createdAt));
   }
   await queueCommerceOrder(tx, "order", { ...order, items: items.map(item => {
     const product = products.find(product => product.id === item.productId);

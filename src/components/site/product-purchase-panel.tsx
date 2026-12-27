@@ -49,7 +49,7 @@ function QuantitySelector({
       >
         <Minus className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" aria-hidden="true" />
       </button>
-      <input aria-label={`Quantidade de ${unitPlural} de ${productName}`} className="min-w-0 bg-transparent text-center text-base font-black text-ink outline-brand [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none sm:text-sm" inputMode="numeric" max={maxQuantity} min={1} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value >= 1) onChange(Math.min(value, maxQuantity)); }} title={`Digite a quantidade de ${unitPlural} (de 1 a ${maxQuantity})`} type="number" value={quantity} />
+      <input aria-label={`Quantidade de ${unitPlural} de ${productName}`} className="min-w-0 bg-transparent text-center text-base font-black text-ink outline-brand [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none sm:text-sm" inputMode="numeric" max={maxQuantity} min={1} onChange={event => { const value = Number(event.target.value); if (Number.isSafeInteger(value) && value >= 1) onChange(value); }} title={`Digite a quantidade de ${unitPlural} (de 1 a ${maxQuantity})`} type="number" value={quantity} />
       <button
         aria-label="Aumentar quantidade"
         className="group flex h-full cursor-pointer items-center justify-center text-brand transition-colors hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand disabled:cursor-default disabled:opacity-35"
@@ -68,16 +68,26 @@ export function ProductPurchasePanel({ product }: { product: CartProduct }) {
   const { addProduct, hydrated, items } = useCart();
   const [localQuantity, setLocalQuantity] = useState(1);
   const sharedQuantity = useContext(ProductQuantityContext);
-  const { quantity, setQuantity } = sharedQuantity ?? { quantity: localQuantity, setQuantity: setLocalQuantity };
+  const { quantity: requestedQuantity, setQuantity } = sharedQuantity ?? { quantity: localQuantity, setQuantity: setLocalQuantity };
   const [showPurchaseDock, setShowPurchaseDock] = useState(false);
   const purchasePanelRef = useRef<HTMLDivElement>(null);
   const requiresAssistance = requiresPurchaseAssistance(product);
   const maxQuantity = orderQuantityLimit(product);
   const units = productQuantityUnits(productSaleUnitLabel(product));
-  const selectedQuantity = `${quantity} ${quantity === 1 ? units.singular : units.plural}`;
   const cartItem = items.find(item => item.id === product.id);
-  const canAddMore = (cartItem?.quantity ?? 0) < maxQuantity;
-  const cartQuantity = cartItem ? `${cartItem.quantity} ${cartItem.quantity === 1 ? units.singular : units.plural}` : null;
+  const remaining = Math.max(0, maxQuantity - (cartItem?.quantity ?? 0));
+  const canAddMore = remaining > 0;
+  const quantity = canAddMore ? Math.min(requestedQuantity, remaining) : Math.max(1, maxQuantity);
+  const formatQuantity = (value: number) => `${value} ${value === 1 ? units.singular : units.plural}`;
+  const selectedQuantity = formatQuantity(quantity);
+  const cartQuantity = cartItem ? formatQuantity(cartItem.quantity) : null;
+
+  // O simulador de frete compartilha a quantidade mostrada na ficha.
+  useEffect(() => {
+    if (sharedQuantity && hydrated && cartItem && maxQuantity > 0 && requestedQuantity !== quantity) {
+      sharedQuantity.setQuantity(quantity);
+    }
+  }, [sharedQuantity, hydrated, cartItem, maxQuantity, requestedQuantity, quantity]);
 
   useEffect(() => {
     let animationFrame: number | null = null;
@@ -150,8 +160,29 @@ export function ProductPurchasePanel({ product }: { product: CartProduct }) {
     );
   }
 
+  if (cartItem && cartItem.quantity > maxQuantity) {
+    return (
+      <div data-product-purchase-panel className="mt-5 border-t border-line pt-5">
+        <p className="text-sm font-semibold text-ink" role="status">
+          Você tem {cartQuantity} na cesta. O limite atual é de {formatQuantity(maxQuantity)}.
+          Revise a quantidade antes de comprar.
+        </p>
+        <button
+          className="mt-3 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-brand px-5 text-sm font-bold text-white hover:bg-brand-dark focus-visible:outline-brand"
+          onClick={() => router.push("/carrinho")}
+          type="button"
+        >
+          Revisar cesta
+        </button>
+      </div>
+    );
+  }
+
   function changeQuantity(nextQuantity: number) {
-    setQuantity(Math.min(Math.max(nextQuantity, 1), maxQuantity));
+    if (nextQuantity > remaining) {
+      toast.error(`Quantidade ajustada para ${formatQuantity(remaining)} pelo limite do produto.`);
+    }
+    setQuantity(Math.min(Math.max(nextQuantity, 1), remaining));
   }
 
   function addToBasket(source: HTMLButtonElement) {
@@ -177,22 +208,33 @@ export function ProductPurchasePanel({ product }: { product: CartProduct }) {
         ref={purchasePanelRef}
       >
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="mb-2 text-xs font-semibold text-muted">Quantidade</p>
-          <QuantitySelector
-            maxQuantity={maxQuantity}
-            onChange={changeQuantity}
-            quantity={quantity}
-            productName={product.name}
-            unitPlural={units.plural}
-          />
-          </div>
+          {canAddMore ? (
+            <div>
+              <p className="mb-2 text-xs font-semibold text-muted">{cartItem ? "Quantidade a adicionar" : "Quantidade"}</p>
+              <QuantitySelector
+                maxQuantity={remaining}
+                onChange={changeQuantity}
+                quantity={quantity}
+                productName={product.name}
+                unitPlural={units.plural}
+              />
+            </div>
+          ) : (
+            <p className="text-sm font-semibold text-ink">{cartQuantity} na cesta</p>
+          )}
           <div className="text-right" aria-live="polite" aria-atomic="true">
-            <p className="text-xs text-muted">Total de {selectedQuantity}</p>
+            <p className="text-xs text-muted">{cartQuantity && canAddMore ? "Valor de mais" : "Total de"} {selectedQuantity}</p>
             <strong className="mt-1 block text-xl font-bold text-ink tabular-nums">{formatCurrency(product.unitPriceCents * quantity / 100)}</strong>
           </div>
         </div>
-        {cartQuantity && <p className="mb-3 text-xs leading-5 text-muted">Comprar agora mantém {cartQuantity} na cesta. Adicionar ao carrinho soma a quantidade selecionada.</p>}
+        {cartQuantity && (
+          <div className="mb-3 text-xs leading-5 text-muted" role="status" aria-atomic="true">
+            <p className="font-semibold text-ink">
+              {canAddMore ? `Você pode adicionar mais ${formatQuantity(remaining)}.` : `Limite de ${formatQuantity(maxQuantity)} atingido.`}
+            </p>
+            <p>Comprar agora mantém {cartQuantity} na cesta.{canAddMore && " Adicionar ao carrinho soma a quantidade selecionada."}</p>
+          </div>
+        )}
         <div className="grid gap-2.5">
           <button
             className="group inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand/30 bg-white px-4 py-2 text-sm font-bold text-brand transition-colors hover:border-brand hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:cursor-default disabled:opacity-60 sm:min-h-12 sm:px-5"

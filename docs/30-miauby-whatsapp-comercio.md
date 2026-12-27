@@ -1,5 +1,11 @@
 # Miauby: alertas comerciais por WhatsApp
 
+## Cesta refeita em 27/12/2026
+
+Se a pessoa esvazia e recompõe a cesta na mesma janela de dez minutos, o Miauby pode reaproveitar o aviso cancelado por esvaziamento somente antes da primeira tentativa e sem registro de envio ou de processamento em curso. A atualização substitui o conteúdo e a permissão de localização pelo estado atual. A espera de 15 segundos recomeça após a mudança e é verificada de novo ao assumir o envio. Não se repetem avisos já enviados, de resultado incerto ou cancelados pela conversão em pedido.
+
+Se a atualização atravessa a janela de dez minutos, o novo aviso substitui o aviso pendente da janela anterior da mesma sessão, desde que o envio ainda não tenha começado. Antes da primeira tentativa, a validade conta da última atualização. Em nova tentativa, continua contando da criação. O checkout também encerra o aviso da mesma sessão que havia sido cancelado por esvaziamento, para que outra aba não o reative.
+
 ## Cesta e pedido em 26/12/2026
 
 Ao criar um pedido, a transação cancela os alertas de cesta pendentes ou em processamento da sessão assinada até o instante do pedido. Uma falha de envio não deve recolocar na fila um aviso já cancelado. Isso não recolhe mensagens já enviadas. O navegador evita reenviar a mesma cesta enquanto acompanha o pagamento. Novas adições continuam gerando avisos próprios.

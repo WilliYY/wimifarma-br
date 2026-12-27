@@ -21,7 +21,22 @@ export function readCartIdentity(token: string | undefined, secret: string, now 
   const expected = signature(`${id}.${timestamp}`, secret);
   return timingSafeEqual(Buffer.from(expected), Buffer.from(supplied)) ? id : null;
 }
-export const cartEventKey = (id: string, now = Date.now()) => `cart:${id}:${Math.floor(now / 600_000)}`;
+export const CART_ALERT_WINDOW_MS = 600_000;
+export const cartEventKey = (id: string, now = Date.now()) => `cart:${id}:${Math.floor(now / CART_ALERT_WINDOW_MS)}`;
+export const cartClearedBeforeSend = "Carrinho esvaziado antes do envio.";
+export const unattemptedClearedCart = { status: "FAILED", attempts: 0, lastError: cartClearedBeforeSend } as const;
+
+/** Close a cleared cart too, so a delayed sync from another tab cannot reopen its alert. */
+export function cartCheckoutCancellation(sessionId: string, createdAt: Date) {
+  return {
+    where: {
+      type: "cart", sessionId, createdAt: { lte: createdAt },
+      OR: [{ status: "PENDING" }, { status: "PROCESSING" }, unattemptedClearedCart],
+    },
+    data: { status: "FAILED", leaseExpiresAt: null, locationAlertGrant: null, lastError: "Carrinho convertido em pedido." },
+  };
+}
+
 export const commerceMoney = (cents: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(cents / 100);
 const safeText = (text: string) => text.replace(/[\r\n\t*_~`\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 100);
 export function formatCommerceItems(items: { name: string; quantity: number; unitPriceCents?: number; totalCents?: number; ean?: string | null; inventorySource?: string; supplierCode?: string | null; checkSupply?: boolean }[], includeProcurement = false) {

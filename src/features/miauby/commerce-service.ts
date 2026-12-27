@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { cartAlertWithLocation } from "@/features/analytics/visitor-location";
 import { getPrisma } from "@/lib/prisma";
-import { classifyBridgeResult, formatCommerceOrder, type BridgeResult, type CommerceType } from "./commerce-rules";
+import { CART_ALERT_WINDOW_MS, classifyBridgeResult, formatCommerceOrder, type BridgeResult, type CommerceType } from "./commerce-rules";
 import { commerceConnection, commerceTransportStatus, sendCommerceEvent } from "./commerce-provider";
 
 type CommerceDb = Pick<PrismaClient, "miaubyConfig" | "miaubyEvent" | "order"> & Partial<Pick<PrismaClient, "visitorLocationPreference">>;
@@ -37,13 +37,24 @@ export async function processCommerceEvents(db: CommerceDb = getPrisma(), send: 
   try {
     const now = new Date();
     await db.miaubyEvent.updateMany({ where: { status: "PROCESSING", leaseExpiresAt: { lt: now } }, data: { status: "UNCERTAIN", locationAlertGrant: null, lastError: "Envio interrompido; confira o WhatsApp antes de repetir." } });
-    await db.miaubyEvent.updateMany({ where: { type: "cart", status: "PENDING", createdAt: { lt: new Date(now.getTime() - 600_000) } }, data: { status: "FAILED", locationAlertGrant: null, lastError: "Aviso de carrinho expirou." } });
+    const cartCutoff = new Date(now.getTime() - CART_ALERT_WINDOW_MS);
+    await db.miaubyEvent.updateMany({
+      where: {
+        type: "cart", status: "PENDING",
+        OR: [{ attempts: 0, updatedAt: { lt: cartCutoff } }, { attempts: { gt: 0 }, createdAt: { lt: cartCutoff } }],
+      },
+      data: { status: "FAILED", locationAlertGrant: null, lastError: "Aviso de carrinho expirou." },
+    });
     const config = await db.miaubyConfig.findUnique({ where: { id: "commerce" } });
     const types: CommerceType[] = ["test"];
     if (config?.enabled) { if (config.cartAlerts) types.push("cart"); if (config.orderAlerts) types.push("order"); if (config.paymentAlerts) types.push("payment"); if (config.customerStatusAlerts) types.push("order_status"); }
     const events = await db.miaubyEvent.findMany({ where: { status: "PENDING", availableAt: { lte: now }, type: { in: types } }, orderBy: { createdAt: "asc" }, take: 10 });
     for (const event of events) {
-      const claimed = await db.miaubyEvent.updateMany({ where: { id: event.id, status: "PENDING" }, data: { status: "PROCESSING", attempts: { increment: 1 }, leaseExpiresAt: new Date(Date.now() + 120_000) } });
+      // A cart can be updated or refilled after the queue scan. Honor its new hold before claiming it.
+      const claimed = await db.miaubyEvent.updateMany({
+        where: { id: event.id, status: "PENDING", ...(event.type === "cart" ? { availableAt: { lte: now } } : {}) },
+        data: { status: "PROCESSING", attempts: { increment: 1 }, leaseExpiresAt: new Date(Date.now() + 120_000) },
+      });
       if (!claimed.count) continue;
       try {
         const snapshot = await db.miaubyEvent.findUnique({ where: { id: event.id } });

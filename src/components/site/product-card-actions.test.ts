@@ -25,11 +25,14 @@ const bundle = build({
         imageUrl:kind==='photo-grid'?'/fixture-product.svg':null,category:'Produto',brand:'Marca sintética',activeIngredients:[],searchTerms:[],
         price:kind==='soap'?'3.44':kind==='promotion'||kind==='pmc-above'||kind.includes('promotion')?'100.00':kind==='tiny'?'0.17':kind==='penny'?'0.01':'6.87',
         promotionalPrice:kind==='promotion'||kind==='pmc-above'||kind.includes('promotion')?'80.00':null,isPopularPharmacy:false,requiresPrescription:kind==='restricted'||kind==='detail-restricted',
-        prescriptionType:kind==='restricted'||kind==='detail-restricted'?'CONTROLLED':kind.startsWith('pmc')&&!kind.startsWith('pmc-rx')?'UNREVIEWED':'ORDINARY',stock:kind==='unavailable'||['detail-unavailable','detail-restricted','detail-pickup'].includes(kind)?0:kind==='demand'?1:15,
+        prescriptionType:kind==='restricted'||kind==='detail-restricted'?'CONTROLLED':kind.startsWith('pmc')&&!kind.startsWith('pmc-rx')?'UNREVIEWED':'ORDINARY',stock:kind==='unavailable'||['detail-unavailable','detail-restricted','detail-pickup'].includes(kind)?0:['demand','detail-stock-drop'].includes(kind)?1:kind==='detail-three'?3:15,
         ...(kind.startsWith('pmc')?{requiresPrescription:kind.startsWith('pmc-rx'),catalogClassification:{kind:'MEDICINE',medicineClass:'GENERIC',ethical:false,otc:!kind.startsWith('pmc-rx')},
           pmcReference:{amountCents:kind==='pmc-above'?7000:kind.includes('promotion')?20000:1000,column:'PMC 0 %',publishedOn:'2026-10-09',sourceUrl:'https://www.gov.br/anvisa/pt-br/assuntos/medicamentos/cmed/precos/arquivos/lista_pmc__20261009_115232671.xlsx/@@download/file',presentation:'10 MG COM X 10',laboratory:'Laboratório sintético',registration:'1234567890123',rates:[{label:'PMC 0 %',cents:1000},{label:'PMC 19,5 %',cents:1250},{label:'PMC 19,5 %  ALC',cents:1200}]}}:{}),
         pickupRequiresConfirmation:kind==='detail-pickup',inventorySource:kind==='demand'?'DISTRIBUTOR':'PHARMACY',supplierDemandAllowed:kind==='demand'};
       const cartProduct={...product,unitPriceCents:687,originalPriceCents:null};
+      if(kind==='detail-stock-drop') {
+        new CartStorage(localStorage).commit({type:'add',product:{...cartProduct,stock:3},quantity:3});
+      }
       const addToOtherCart=(cart,id)=>cart.commit({type:'add',product:{...cartProduct,id},quantity:1});
       if(kind==='cart-limit') {
         const cart=new CartStorage(localStorage);
@@ -332,6 +335,49 @@ test("card permite digitar unidades e mantém a quantidade ao comprar e usar mai
   });
 });
 
+test("ficha limita a adição ao saldo restante sem alterar a quantidade ao comprar agora", async () => {
+  await fixture(async page => {
+    await page.clock.install();
+    const input = page.getByRole("spinbutton");
+    const add = page.getByRole("button", { name: "Adicionar ao carrinho", exact: true });
+    const buy = page.getByRole("button", { name: "Comprar agora", exact: true });
+    await input.fill("2");
+    await add.click();
+    await expectCartQuantity(page, 2);
+    await expect(input).toHaveAttribute("max", "1");
+    await expect(input).toHaveValue("1");
+    await expect(page.getByRole("button", { name: "Aumentar quantidade" })).toBeDisabled();
+    await expect(page.getByText("Você pode adicionar mais 1 unidade.", { exact: true })).toBeVisible();
+    await input.fill("3");
+    await expect(input).toHaveValue("1");
+    await expect(page.getByText("Valor de mais 1 unidade", { exact: true })).toBeVisible();
+    await buy.click();
+    await expectCartQuantity(page, 2);
+    await page.clock.fastForward(450);
+    await add.click();
+    await expectCartQuantity(page, 3);
+    await expect(input).toHaveCount(0);
+    await expect(page.getByText("Limite de 3 unidades atingido.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Quantidade disponível já na cesta" })).toBeDisabled();
+    await page.evaluate(() => { delete (window as unknown as { lastNavigation?: string }).lastNavigation; });
+    await buy.click();
+    await expectCartQuantity(page, 3);
+    assert.equal(await page.evaluate(() => (window as unknown as { lastNavigation: string }).lastNavigation), "/checkout");
+  }, "detail-three");
+});
+
+test("ficha preserva a cesta e pede revisão quando o saldo cai de três para um", async () => {
+  await fixture(async page => {
+    await expectCartQuantity(page, 3);
+    await expect(page.getByText("Você tem 3 unidades na cesta. O limite atual é de 1 unidade.", { exact: false })).toBeVisible();
+    await expect(page.getByRole("spinbutton")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Comprar agora|Adicionar ao carrinho/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Revisar cesta" }).click();
+    assert.equal(await page.evaluate(() => (window as unknown as { lastNavigation: string }).lastNavigation), "/carrinho");
+    await expectCartQuantity(page, 3);
+  }, "detail-stock-drop");
+});
+
 test("ficha do kit usa a quantidade selecionada na primeira compra e preserva a quantidade já na cesta", async () => {
   await fixture(async page => {
     await page.clock.install();
@@ -343,7 +389,7 @@ test("ficha do kit usa a quantidade selecionada na primeira compra e preserva a 
     await buy.click();
     await expectCartQuantity(page, 2);
     await input.fill("3");
-    await expect(page.getByText("Total de 3 kits", { exact: true })).toBeVisible();
+    await expect(page.getByText("Valor de mais 3 kits", { exact: true })).toBeVisible();
     await expect(page.getByText("Comprar agora mantém 2 kits na cesta. Adicionar ao carrinho soma a quantidade selecionada.", { exact: true })).toBeVisible();
     await buy.click();
     await expectCartQuantity(page, 2);
@@ -355,7 +401,10 @@ test("ficha do kit usa a quantidade selecionada na primeira compra e preserva a 
     await buyAfterExternalRemoval(buy);
     await expectCartQuantity(page, 3);
     assert.equal(await page.evaluate(() => (window as unknown as { lastNavigation: string }).lastNavigation), "/checkout");
+    await expect(input).toHaveAttribute("max", "12");
     await input.fill("15");
+    await expect(input).toHaveValue("12");
+    await expect(page.getByText("Você pode adicionar mais 12 kits.", { exact: true })).toBeVisible();
     await page.clock.fastForward(450);
     await page.getByRole("button", { name: "Adicionar ao carrinho" }).click();
     await expectCartQuantity(page, 15);

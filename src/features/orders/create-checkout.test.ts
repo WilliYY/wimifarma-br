@@ -261,7 +261,7 @@ async function pixCheckout(options: { cartSession?: string; paymentMethod?: stri
   const previous = options.previousTotal === undefined ? null : { id: "synthetic-old-order", customerId: "synthetic-customer", totalCents: options.previousTotal,
     checkoutRequestHash: createHash("sha256").update(JSON.stringify({ ...input, checkoutRequestId: undefined })).digest("hex") };
   const state = { shippingQuote: options.shipping ? { priceCents: options.shipping, ...(options.shippingCustomerPrice !== undefined ? { benefit: { customerPriceCents: options.shippingCustomerPrice } } : {}) } : null, routed: undefined as { amountCents: number } | undefined, reservedCoins: 0 };
-  const canceled: { where: { sessionId: string; status: { in: string[] }; type: string } }[] = [];
+  const canceled: ReturnType<typeof import("../miauby/commerce-rules").cartCheckoutCancellation>[] = [];
   const tx = {
     miaubyEvent: { updateMany: async (query: typeof canceled[number]) => { canceled.push(query); return { count: 1 }; } },
     $queryRaw: async () => [], $executeRaw: async () => 0,
@@ -285,7 +285,11 @@ test("checkout closes only outstanding alerts for its signed cart session, never
   assert.equal(created.canceled.length, 1);
   assert.equal(created.canceled[0].where.sessionId, cartSession);
   assert.equal(created.canceled[0].where.type, "cart");
-  assert.deepEqual([...created.canceled[0].where.status.in], ["PENDING", "PROCESSING"]);
+  assert.deepEqual(Array.from(created.canceled[0].where.OR, condition => ({ ...condition })), [
+    { status: "PENDING" }, { status: "PROCESSING" },
+    { status: "FAILED", attempts: 0, lastError: "Carrinho esvaziado antes do envio." },
+  ]);
+  assert.equal(created.canceled[0].data.lastError, "Carrinho convertido em pedido.");
   assert.equal((await pixCheckout()).canceled.length, 0);
   assert.equal((await pixCheckout({ cartSession, previousTotal: 9700 })).canceled.length, 0);
 });
