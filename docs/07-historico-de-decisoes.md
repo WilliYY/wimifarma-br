@@ -1,5 +1,13 @@
 # 07 - Historico de Decisoes
 
+## 2026-12-28 — Cadastros internos no painel de produtos
+
+O ADMIN pode consultar as identidades privadas em `/admin/catalogos?lista=internos` e as fichas públicas de consulta em `?lista=consultas`. A listagem de produtos continua no endereço anterior. A busca por nome ou código e o filtro de origem usam páginas de 40 itens. A origem registra a procedência do cadastro e não comprova estoque atual.
+
+As duas listas excluem códigos de produtos existentes ou suprimidos. A aba de consulta exige revisão válida e classificação de não medicamento. A consulta é executada no servidor, com parâmetros vinculados e acesso restrito ao ADMIN. O registro bruto do fornecedor fica fora da tela.
+
+O painel distingue a estimativa já cadastrada da calculada para planejamento. Dados incompatíveis ou apresentações incertas continuam para revisão. A leitura não grava medidas, não muda a visibilidade e não libera venda, retirada ou frete. A publicação comercial segue o processo de conferência individual da oferta, classificação e logística, com conferência do volume real na expedição.
+
 ## 2026-12-27 — Quantidade restante e avisos de cesta refeita
 
 A ficha calcula quanto ainda cabe na cesta antes do clique para evitar somas parciais sem aviso. O Miauby mantém uma chave por janela e distingue o esvaziamento anterior à primeira tentativa da conversão em pedido. A fila reconfere a espera ao reservar o aviso. Ver detalhes nos documentos 12 e 30.
