@@ -15,7 +15,7 @@ export async function InternalCatalog({ params }: { params: InternalFilters }) {
         <h2 className="text-xl font-bold text-slate-900">{review ? "Cadastros internos" : "Fichas de consulta"}</h2>
         <p className="mt-1 text-sm text-slate-600">{review ? "Fichas privadas que ainda precisam de cadastro comercial." : "Fichas para consulta, sem venda pelo carrinho."} A origem indica a fonte do cadastro. Confirme custo e estoque antes de vender.</p>
       </div>
-      <form method="get" action="/admin/catalogos" className="grid items-end gap-3 sm:grid-cols-[1fr_10rem_auto]">
+      <form key={url(page)} method="get" action="/admin/catalogos" className="grid items-end gap-3 sm:grid-cols-[1fr_10rem_auto]">
         <input type="hidden" name="lista" value={lista} />
         <label className="space-y-1 text-sm font-medium">Nome ou EAN<input name="q" defaultValue={term} maxLength={90} className={field} type="search" /></label>
         <label className="space-y-1 text-sm font-medium">Origem<select name="origem" defaultValue={origin} className={field}>
