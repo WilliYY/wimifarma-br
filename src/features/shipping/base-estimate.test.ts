@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { estimateBaseShipping } from "./base-estimate";
+import { estimateBaseShipping, estimateWeightOnly } from "./base-estimate";
 import { shippingDraftSchema } from "./product-draft";
 
 const medicine = { name: "Losartana potássica 50 mg 30 comprimidos", category: "Medicamentos", requiresPrescription: true, prescriptionType: "ORDINARY", isPopularPharmacy: false };
 const hygiene = { name: "Shampoo sintético 250 ml", category: "Higiene e perfumaria", requiresPrescription: false, prescriptionType: "UNREVIEWED", isPopularPharmacy: false };
+
+test("never estimate a multi-bar package as one bar", () => {
+  for (const name of ["Sabonete 100 g, pacote com 12 barras", "Sabonete 100 g 12 barras", "Sabonete pacote 12 de 100 g",
+    "Sabonete 100 g pacote de 12", "12 sabonetes 100 g"]) {
+    assert.equal(estimateBaseShipping({ ...hygiene, name }), null);
+    assert.equal(estimateWeightOnly({ ...hygiene, name }), null);
+  }
+  assert.ok(estimateBaseShipping({ ...hygiene, name: "Sabonete em barra 100 g" }));
+});
 
 test("simple oral solids get estimated disabled drafts with packaging and protection already included", () => {
   for (const [count, weight] of [[1, 500], [60, 500], [61, 750], [120, 750]]) {
